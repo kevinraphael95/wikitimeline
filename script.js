@@ -1,8 +1,69 @@
+/* ================================================================
+   WIKI TIMELINE : guide de lecture du fichier
+   ================================================================
+
+   LE JEU
+   ------
+   On affiche 5 événements historiques tirés de Wikipédia (rubrique
+   « Éphémérides »). Le joueur les glisse dans l'ordre chronologique
+   (le plus ancien en haut), puis clique sur « Valider ». Les années
+   sont cachées jusqu'à la validation.
+
+   COMMENT LE FICHIER EST ORGANISÉ (dans l'ordre, de haut en bas)
+   --------------------------------------------------------------
+   1. CONFIGURATION   Tous les réglages modifiables au même endroit
+                      (nombre de cartes, difficulté, délais...).
+   2. ÉTAT            Les variables qui décrivent « où en est le jeu »
+                      (ordre des cartes, partie finie ?, drag en cours ?).
+   3. DOM             Raccourcis vers les éléments de index.html.
+   4. STOCKAGE        Sauvegarde locale (statistiques, thème, difficulté).
+   5. THÈME           Bouton clair / sombre.
+   6. UTILITAIRES     Petites fonctions réutilisables (mélanger, nettoyer
+                      un texte, filtrer les événements...).
+   7. DONNÉES         Appels à l'API de Wikipédia + filtre de popularité
+                      + construction d'une partie (buildGame).
+   8. MISE EN PAGE    Positionnement des cartes (layout) et du rail
+                      (la ligne verticale avec les points) + affichage (render).
+   9. DRAG & DROP     Souris, doigt et clavier pour déplacer les cartes.
+   10. VALIDATION     Vérification de l'ordre et affichage du résultat.
+   11. NOUVELLE PARTIE  Enchaîne tout : charge, mélange, affiche.
+   12. DÉMARRAGE      Branche les boutons et lance la première partie.
+
+   LE FLUX D'UNE PARTIE
+   --------------------
+   newGame()  →  buildGame()  →  render()  →  le joueur déplace les
+   cartes (drag & drop)  →  checkOrder()  →  newGame() ...
+
+   IDÉES CLÉS À CONNAÎTRE
+   ----------------------
+   • Les cartes sont en position:absolute. C'est le JavaScript qui
+     calcule leur position verticale (layout) : c'est ce qui permet de
+     les animer et de les échanger pendant un glissement. Comme les
+     cartes n'ont pas toutes la même hauteur, on mesure chaque carte
+     (offsetHeight) avant de la placer.
+   • La variable `order` est la source de vérité : c'est le tableau des
+     cartes dans l'ordre affiché. Déplacer une carte = modifier `order`
+     puis appeler layout() pour que l'écran suive.
+   • Une partie est préparée en arrière-plan (prefetch) pendant que le
+     joueur réfléchit, pour que « Nouvelle partie » soit quasi instantané.
+   • Rien n'est jamais bloquant : en cas d'échec réseau, on réessaie ou
+     on assouplit les filtres plutôt que de planter.
+
+   POUR MODIFIER LE JEU
+   --------------------
+   • Nombre de cartes, difficulté, délais  → CONFIG (juste en dessous)
+   • Mots qui excluent un événement         → RECURRING_KEYWORDS
+   • Apparence                              → style.css
+   ================================================================ */
+
 (() => {
-  'use strict';
+  'use strict'; // Mode strict : le navigateur signale plus d'erreurs de code
+
+  // Tout le code est dans une fonction qui s'appelle elle-même ( () => {...} )()
+  // pour que les variables ci-dessous ne polluent pas la page.
 
   // ============================================================
-  // CONFIGURATION
+  // 1. CONFIGURATION : tous les réglages au même endroit
   // ============================================================
   const CONFIG = {
     GAP: 12,                    // Espace entre les cartes (px)
@@ -10,55 +71,65 @@
     ATTEMPTS: { easy: 10, normal: 6, hard: 6 }, // Dates essayées avant d’assouplir
     SAMPLE: 100,                // Événements analysés pour la popularité
     BATCH: 50,                  // Max de titres par requête pageviews
-    FETCH_TIMEOUT: 12000,       // ms
+    FETCH_TIMEOUT: 12000,       // ms : au-delà, on abandonne la requête
     MIN_YEAR_GAP: 2,            // Écart minimum entre deux années (assoupli en dernier recours)
     THRESHOLDS: { easy: 30000, normal: 10000, hard: 0 }, // Vues sur 30 jours
     REORDER_DELAY: 1100,        // ms avant de remettre les cartes dans le bon ordre
     EDGE_SCROLL: 70             // Zone de défilement auto en bord d’écran (px)
   };
 
+  // Les 3 niveaux de difficulté (doivent correspondre aux <option> du HTML)
   const MODES = ['easy', 'normal', 'hard'];
+
+  // Nombre de jours par mois (février = 29 pour inclure le 29 février)
   const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  // Événements « récurrents » à exclure : trop ambigus
+  // (ex. « Élection présidentielle » existe pour plein d'années)
   const RECURRING_KEYWORDS = [
     'élection', 'référendum', 'referendum', 'jeux olympiques', 'jeux paralympiques',
     'championnat', 'coupe du monde', 'grand prix', 'festival de cannes', 'oscars',
     'grammy', 'eurovision', 'sommet'
   ];
 
+  // Si l'utilisateur a demandé moins d'animations dans son système,
+  // on évite le défilement animé.
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ============================================================
-  // ÉTAT
+  // 2. ÉTAT : ce qui change pendant que le jeu tourne
   // ============================================================
-  let order = [];            // [{ id, text, year, url }] dans l’ordre affiché
-  let solved = false;
-  let loading = false;
-  let cardEls = {};          // id -> élément
-  let railTicks = [];
-  let railLine = null;
-  let dragState = null;
-  let rafId = null;
-  let reorderTimer = null;
-  let settleTimers = [];
+  let order = [];            // [{ id, text, year, url }] dans l’ordre affiché (SOURCE DE VÉRITÉ)
+  let solved = false;        // true une fois « Valider » cliqué (la partie est finie)
+  let loading = false;       // true pendant le chargement d'une partie
+  let cardEls = {};          // id -> élément HTML de la carte
+  let railTicks = [];        // les points du rail (un par carte)
+  let railLine = null;       // la ligne verticale du rail
+  let dragState = null;      // infos sur la carte en cours de glissement (null = aucun drag)
+  let rafId = null;          // identifiant de la boucle d'animation du drag
+  let reorderTimer = null;   // minuteur du réordonnancement final
+  let settleTimers = [];     // minuteurs de l'animation « la carte se pose »
   let nextGame = null;       // { mode, promise } : partie préparée en arrière-plan
-  const played = new Set();  // Événements déjà vus pendant la session
+  const played = new Set();  // Événements déjà vus pendant la session (évite les doublons)
 
   // ============================================================
-  // DOM
+  // 3. DOM : raccourcis vers les éléments de la page
   // ============================================================
-  const $ = (id) => document.getElementById(id);
-  const root = document.documentElement;
-  const themeToggle = $('themeToggle');
-  const statusEl = $('status');
-  const boardEl = $('board');
-  const railEl = $('rail');
-  const validateBtn = $('validateBtn');
-  const newGameBtn = $('newGameBtn');
-  const modeSelect = $('modeSelect');
+  const $ = (id) => document.getElementById(id);   // petit raccourci : $('board')
+  const root = document.documentElement;           // la balise <html>
+  const themeToggle = $('themeToggle');            // bouton thème clair/sombre
+  const statusEl = $('status');                    // texte d'état dans la barre du bas
+  const boardEl = $('board');                      // la zone qui contient les cartes
+  const railEl = $('rail');                        // la ligne verticale à gauche
+  const validateBtn = $('validateBtn');            // bouton « Valider »
+  const newGameBtn = $('newGameBtn');              // bouton « Nouvelle partie »
+  const modeSelect = $('modeSelect');              // menu de difficulté
 
   // ============================================================
-  // STOCKAGE (tolérant aux navigateurs qui le bloquent)
+  // 4. STOCKAGE : sauvegarde locale (tolérant aux navigateurs qui le bloquent)
   // ============================================================
+  // localStorage peut lever une erreur (navigation privée, cookies bloqués...).
+  // Ces deux fonctions avalent l'erreur : le jeu marche même sans sauvegarde.
   const store = {
     get(key, fallback) {
       try { const v = localStorage.getItem(key); return v === null ? fallback : v; }
@@ -69,20 +140,24 @@
     }
   };
 
-  // --- Statistiques ---
+  // --- Statistiques (série en cours, record, parties parfaites) ---
   let stats = { played: 0, perfect: 0, streak: 0, best: 0 };
   try {
+    // On recharge les stats enregistrées lors d'une visite précédente
     const saved = JSON.parse(store.get('wt:stats', 'null'));
     if (saved && typeof saved === 'object') stats = Object.assign(stats, saved);
   } catch (e) { /* ignoré */ }
 
+  // Affiche les stats dans l'en-tête
   function renderStats() {
     $('s-streak').textContent = stats.streak;
     $('s-best').textContent = stats.best;
     $('s-perfect').textContent = `${stats.perfect}/${stats.played}`;
+    // La série passe en couleur d'accent à partir de 3 victoires d'affilée
     $('stat-streak').classList.toggle('is-hot', stats.streak >= 3);
   }
 
+  // Enregistre le résultat d'une partie (parfaite ou non)
   function recordResult(perfect) {
     stats.played++;
     if (perfect) {
@@ -90,26 +165,31 @@
       stats.streak++;
       stats.best = Math.max(stats.best, stats.streak);
     } else {
-      stats.streak = 0;
+      stats.streak = 0; // une erreur casse la série
     }
     store.set('wt:stats', JSON.stringify(stats));
     renderStats();
   }
 
   // ============================================================
-  // THÈME
+  // 5. THÈME clair / sombre
   // ============================================================
+  // Icônes SVG intégrées (pas de fichier image à charger)
   const THEME_ICONS = {
     sun : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg>',
     moon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
   };
 
+  // Met à jour l'icône et le texte accessible du bouton selon le thème actuel
+  // (en mode sombre on propose le soleil, en mode clair la lune)
   function renderThemeButton() {
     const dark = root.dataset.theme === 'dark';
     themeToggle.innerHTML = dark ? THEME_ICONS.sun : THEME_ICONS.moon;
     themeToggle.setAttribute('aria-label', dark ? 'Passer en mode clair' : 'Passer en mode sombre');
   }
 
+  // Au clic : on inverse le thème et on le mémorise
+  // (le thème initial est appliqué par le petit script dans le <head> du HTML)
   themeToggle.addEventListener('click', () => {
     const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
     root.dataset.theme = next;
@@ -120,14 +200,18 @@
   renderThemeButton();
 
   // ============================================================
-  // UTILITAIRES
+  // 6. UTILITAIRES : petites fonctions réutilisables
   // ============================================================
+
+  // Change le message de la barre du bas.
+  // `state` pilote l'icône et la couleur via CSS : loading | ready | win | lose | error
   function setStatus(text, state = 'ready') {
     statusEl.textContent = text;
     statusEl.dataset.state = state;
     statusEl.title = text; // utile quand le texte est tronqué
   }
 
+  // Mélange un tableau (algorithme de Fisher-Yates) sans modifier l'original
   function shuffle(arr) {
     const a = arr.slice();
     for (let i = a.length - 1; i > 0; i--) {
@@ -137,12 +221,15 @@
     return a;
   }
 
+  // Tire un jour au hasard dans l'année, au format « 03 » / « 07 » attendu par l'API
   function randomMonthDay() {
     const month = Math.floor(Math.random() * 12) + 1;
     const day = Math.floor(Math.random() * DAYS_IN_MONTH[month - 1]) + 1;
     return { mm: String(month).padStart(2, '0'), dd: String(day).padStart(2, '0') };
   }
 
+  // Nettoie le texte d'un événement : retire les [1], les espaces en trop,
+  // met la première lettre en majuscule et enlève le point final.
   function cleanText(text) {
     let t = (text || '').trim();
     t = t.replace(/_/g, ' ').replace(/\[.*?\]/g, '').replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1');
@@ -153,23 +240,29 @@
   // Année affichable : -44 → « 44 av. J.-C. »
   const formatYear = (y) => (y < 0 ? `${-y} av. J.-C.` : String(y));
 
+  // Identifiant unique d'un événement (sert à ne pas le rejouer)
   const eventKey = (e) => `${e.year}|${e.title}`;
 
+  // L'événement contient-il un mot de la liste « récurrent » ?
   function isRecurringEvent(text) {
     const t = (text || '').toLowerCase();
     return RECURRING_KEYWORDS.some((k) => t.includes(k));
   }
 
   // L’année apparaît-elle dans la phrase affichée ? (spoiler)
+  // Ex. « En 1789, la Bastille est prise » donnerait la réponse.
   function leaksYear(e) {
     return new RegExp('\\b' + Math.abs(e.year) + '\\b').test(e.text || '');
   }
 
+  // Un événement est utilisable s'il n'est pas récurrent, ne révèle pas
+  // son année et n'a pas déjà été joué.
   function isUsableEvent(e) {
     return !isRecurringEvent(e.text) && !leaksYear(e) && !played.has(eventKey(e));
   }
 
   // Garde au plus `count` événements dont les années sont espacées d’au moins `minGap`
+  // (évite deux cartes à 1 an d'écart, trop dures à départager)
   function pickSpread(list, count, minGap) {
     const chosen = [];
     for (const e of list) {
@@ -179,11 +272,15 @@
     return chosen;
   }
 
+  // Le tableau est-il déjà trié par année croissante ?
   const isSorted = (arr) => arr.every((x, i) => i === 0 || arr[i - 1].year <= x.year);
 
   // ============================================================
-  // DONNÉES (Wikipédia)
+  // 7. DONNÉES (Wikipédia)
   // ============================================================
+
+  // Télécharge du JSON avec un délai maximum.
+  // Renvoie null en cas d'erreur (jamais d'exception : l'appelant décide quoi faire).
   async function fetchJson(url) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), CONFIG.FETCH_TIMEOUT);
@@ -198,19 +295,23 @@
   }
 
   // On ne garde que l’essentiel de chaque événement (léger à mettre en cache)
+  // Renvoie null si l'événement est incomplet.
   function normalizeEvent(e) {
     const p = e && e.pages && e.pages[0];
     if (!p || !p.title || !Number.isFinite(e.year) || !e.text) return null;
     return {
-      text: e.text,
-      year: e.year,
-      title: p.title.replace(/_/g, ' '),
+      text: e.text,                                  // la phrase affichée sur la carte
+      year: e.year,                                  // l'année (cachée jusqu'à la validation)
+      title: p.title.replace(/_/g, ' '),             // titre de la page Wikipédia liée
       url: (p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page) || null
     };
   }
 
+  // Deux niveaux de cache : mémoire (eventsCache) puis sessionStorage.
+  // Redemander la même date est donc instantané.
   const eventsCache = new Map();
 
+  // Récupère tous les événements d'un jour donné (ex. « 14/07 »)
   async function fetchEventsForDate(mm, dd) {
     const key = `${mm}-${dd}`;
     if (eventsCache.has(key)) return eventsCache.get(key);
@@ -241,16 +342,18 @@
   // des articles sans données seraient comptés à 0 vue. Renvoie null en cas
   // d'échec : l'appelant ignore alors le filtre au lieu de tout rejeter.
   async function getBatchPageviews(titles) {
+    // On ne demande que les titres qu'on ne connaît pas déjà
     const missing = titles.filter((t) => !viewsCache.has(t));
 
     if (missing.length) {
       const base = 'https://fr.wikipedia.org/w/api.php?action=query&prop=pageviews&pvipdays=30'
         + '&format=json&origin=*&redirects=1&titles=' + encodeURIComponent(missing.join('|'));
-      const alias = {};
-      const daily = {}; // titre final -> { date: vues }
-      let extra = '';
+      const alias = {};   // correspondances de titres (redirections, normalisation)
+      const daily = {};   // titre final -> { date: vues }
+      let extra = '';     // paramètres « continue » pour la requête suivante
       let finished = false;
 
+      // Boucle de pagination : 10 tours maximum par sécurité
       for (let round = 0; round < 10; round++) {
         const data = await fetchJson(base + extra);
         if (!data) return null;
@@ -265,9 +368,10 @@
           .map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
       }
 
+      // On additionne les vues des 30 jours pour chaque titre demandé
       missing.forEach((t) => {
         let x = t;
-        for (let i = 0; i < 3 && alias[x]; i++) x = alias[x];
+        for (let i = 0; i < 3 && alias[x]; i++) x = alias[x]; // suit les redirections
         const d = daily[x];
         if (d) viewsCache.set(t, Object.values(d).reduce((sum, v) => sum + (v || 0), 0));
         else if (finished) viewsCache.set(t, 0);
@@ -279,11 +383,14 @@
     return out;
   }
 
+  // Ne garde que les événements dont la page Wikipédia est assez consultée.
+  // C'est ce qui fait la difficulté : « Facile » = pages très célèbres.
   async function filterByPopularity(list, minViews) {
     const sample = list.slice(0, CONFIG.SAMPLE);
     const chunks = [];
     for (let i = 0; i < sample.length; i += CONFIG.BATCH) chunks.push(sample.slice(i, i + CONFIG.BATCH));
 
+    // Les paquets sont demandés en parallèle
     const parts = await Promise.all(chunks.map((c) => getBatchPageviews(c.map((e) => e.title))));
     if (parts.some((p) => p === null)) return sample; // stats indisponibles : pas de filtre
 
@@ -292,6 +399,8 @@
   }
 
   // Construit une partie complète. Renvoie un tableau de CARDS événements, ou null.
+  // Principe : on tire une date au hasard, on filtre, et si on n'a pas
+  // assez d'événements on recommence avec une autre date.
   async function buildGame(mode, report = () => {}) {
     const attempts = CONFIG.ATTEMPTS[mode];
 
@@ -320,20 +429,27 @@
   }
 
   // Prépare la prochaine partie pendant que le joueur réfléchit
+  // (désactivé si l'utilisateur est en mode « économie de données »)
   function prefetch(mode) {
     if (navigator.connection && navigator.connection.saveData) return;
     nextGame = { mode, promise: buildGame(mode).catch(() => null) };
   }
 
   // ============================================================
-  // MISE EN PAGE
+  // 8. MISE EN PAGE : positionner les cartes
   // ============================================================
+  // Les cartes sont en position:absolute dans le plateau. Chacune est
+  // décalée verticalement avec translateY(y). On empile donc les cartes
+  // une par une : y = somme des hauteurs précédentes + espaces.
+  //
+  // `excludeId` : carte à ne pas repositionner (celle qu'on est en train
+  // de glisser, qui suit déjà le pointeur).
   function layout(excludeId) {
     // Lectures groupées, puis écritures : pas de recalcul de mise en page en boucle
     const heights = order.map((item) => (cardEls[item.id] ? cardEls[item.id].offsetHeight : 0));
 
     let y = 0;
-    const centers = [];
+    const centers = []; // milieu de chaque carte : sert à placer les points du rail
     order.forEach((item, i) => {
       const el = cardEls[item.id];
       if (!el) return;
@@ -341,17 +457,20 @@
         el.style.transition = 'transform 0.3s cubic-bezier(0.16, 1, 0.3, 1)';
         el.style.transform = `translateY(${y}px)`;
       }
-      el.setAttribute('aria-posinset', i + 1);
+      el.setAttribute('aria-posinset', i + 1); // accessibilité : « carte 2 sur 5 »
       centers.push(y + heights[i] / 2);
       y += heights[i] + CONFIG.GAP;
     });
 
+    // Les cartes étant « absolues », le plateau ne connaît pas sa hauteur :
+    // on la lui donne explicitement.
     const total = Math.max(0, y - CONFIG.GAP);
     boardEl.style.height = total + 'px';
     railEl.style.height = total + 'px';
     updateRail(centers);
   }
 
+  // Crée le rail : une ligne verticale et un point par carte
   function buildRail() {
     railEl.innerHTML = '';
     railLine = document.createElement('div');
@@ -366,6 +485,8 @@
     }
   }
 
+  // Place la ligne et les points du rail en face des cartes.
+  // Une fois la partie finie, les points s'allument (classe « revealed »).
   function updateRail(centers) {
     if (!centers.length || !railLine) return;
     railLine.style.top = centers[0] + 'px';
@@ -376,6 +497,7 @@
     });
   }
 
+  // Vide le plateau avant une nouvelle partie
   function clearBoard() {
     boardEl.innerHTML = '';
     boardEl.style.height = '0px';
@@ -386,22 +508,27 @@
     cardEls = {};
   }
 
+  // Crée les cartes HTML à partir du tableau `order`.
+  // Structure d'une carte :
+  //   [ poignée ]  [ texte de l'événement ]  [ année (cachée au départ) ]
   function render() {
     boardEl.innerHTML = '';
     cardEls = {};
     buildRail();
 
+    // On assemble tout dans un « fragment » puis on l'ajoute d'un coup (plus rapide)
     const frag = document.createDocumentFragment();
     order.forEach((item) => {
       const card = document.createElement('div');
       card.className = 'card';
       card.dataset.id = item.id;
-      card.tabIndex = 0;
+      card.tabIndex = 0; // focusable au clavier
       card.setAttribute('role', 'listitem');
       card.setAttribute('aria-describedby', 'help');
       card.setAttribute('aria-setsize', order.length);
       card.style.transition = 'none'; // Pas d’animation au premier rendu
 
+      // La poignée (les petits points à gauche) : c'est par là qu'on attrape la carte au doigt
       const grip = document.createElement('div');
       grip.className = 'grip';
       grip.setAttribute('aria-hidden', 'true');
@@ -412,6 +539,8 @@
       const title = document.createElement('div');
       title.className = 'title';
       if (item.url) {
+        // Le texte est un lien vers Wikipédia, mais il n'est cliquable
+        // qu'après validation (voir style.css : pointer-events)
         const a = document.createElement('a');
         a.href = item.url;
         a.target = '_blank';
@@ -425,6 +554,7 @@
       content.appendChild(title);
 
       // L’année est à droite de la carte : elle réserve de la largeur, pas de hauteur
+      // (invisible tant que la partie n'est pas validée)
       const year = document.createElement('div');
       year.className = 'year';
       year.textContent = formatYear(item.year);
@@ -444,89 +574,108 @@
 
   // Les hauteurs changent quand les polices finissent de charger ou quand la
   // largeur du plateau change (redimensionnement, rotation du téléphone).
+  // Dans ces cas on recalcule les positions, sinon les cartes se chevaucheraient.
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(() => { if (order.length && !dragState) layout(null); });
   }
   let lastBoardWidth = 0;
   new ResizeObserver((entries) => {
     const w = entries[0].contentRect.width;
-    if (w === lastBoardWidth) return;
+    if (w === lastBoardWidth) return; // seule la largeur nous intéresse
     lastBoardWidth = w;
     if (order.length && !dragState) layout(null);
   }).observe(boardEl);
 
   // ============================================================
-  // DRAG & DROP (un seul jeu d’écouteurs sur le plateau)
+  // 9. DRAG & DROP (un seul jeu d’écouteurs sur le plateau)
   // ============================================================
+  // Déroulé d'un glissement :
+  //   pointerdown  → on « attrape » la carte (onPointerDown)
+  //   pointermove  → on mémorise juste la position du pointeur (onPointerMove)
+  //   dragLoop     → à chaque image (~60 fois/s) : la carte suit le pointeur,
+  //                  et si elle passe au-dessus d'une autre, on échange l'ordre
+  //   pointerup    → on « lâche » la carte, elle se range (onPointerEnd)
+
+  // Annonce la position pour les lecteurs d'écran (et dans la barre d'état)
   function announcePosition(id) {
     const pos = order.findIndex((o) => o.id === id) + 1;
     setStatus(`Carte en position ${pos} sur ${order.length}`, 'ready');
   }
 
+  // Boucle exécutée à chaque image pendant un glissement
   function dragLoop() {
     if (!dragState) return;
     const { card, clientY, offsetY } = dragState;
 
     // Défilement automatique près des bords de l’écran
+    // (plus on est près du bord, plus ça défile vite)
     const edge = CONFIG.EDGE_SCROLL;
     if (clientY < edge) window.scrollBy(0, -Math.ceil((edge - clientY) / 5));
     else if (clientY > window.innerHeight - edge) window.scrollBy(0, Math.ceil((clientY - (window.innerHeight - edge)) / 5));
 
+    // 1) La carte suit le pointeur, bornée à l'intérieur du plateau
     const boardRect = boardEl.getBoundingClientRect();
     const maxT = boardEl.offsetHeight - card.offsetHeight;
     const t = Math.max(0, Math.min(maxT, clientY - boardRect.top - offsetY));
     card.style.transform = `translateY(${t}px)`;
 
-    // Position cible : on prend l'emplacement le plus proche du haut de la carte,
+    // 2) Position cible : on prend l'emplacement le plus proche du haut de la carte,
     // en ne comptant QUE les autres cartes. Le résultat ne dépend que de la
     // position du pointeur, donc plus de va-et-vient quand les hauteurs diffèrent.
     const others = order.filter((o) => o.id !== dragState.id);
-    let candidate = 0;
-    let best = Infinity;
-    let slotTop = 0;
+    let candidate = 0;   // index où la carte devrait se trouver
+    let best = Infinity; // plus petite distance trouvée jusqu'ici
+    let slotTop = 0;     // haut de l'emplacement testé
     for (let i = 0; i <= others.length; i++) {
       const d = Math.abs(t - slotTop);
       if (d < best) { best = d; candidate = i; }
       if (i < others.length) slotTop += cardEls[others[i].id].offsetHeight + CONFIG.GAP;
     }
 
+    // 3) Si la position cible a changé, on met à jour `order` et on
+    //    repositionne les autres cartes (qui glissent pour faire de la place)
     const current = order.findIndex((o) => o.id === dragState.id);
     if (candidate !== current) {
       const [moved] = order.splice(current, 1);
       order.splice(candidate, 0, moved);
-      layout(dragState.id);
+      layout(dragState.id); // la carte glissée est exclue : elle suit le pointeur
     }
 
-    rafId = requestAnimationFrame(dragLoop);
+    rafId = requestAnimationFrame(dragLoop); // image suivante
   }
 
+  // Début du glissement : on attrape une carte
   function onPointerDown(e) {
     const card = e.target.closest('.card');
-    if (!card || solved || loading || dragState) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!card || solved || loading || dragState) return;  // rien si partie finie / chargement / déjà un drag
+    if (e.pointerType === 'mouse' && e.button !== 0) return; // souris : clic gauche uniquement
     // Au doigt, on ne déplace une carte que par sa poignée : le reste de la
     // carte reste utilisable pour faire défiler la page.
     if (e.pointerType === 'touch' && !e.target.closest('.grip')) return;
 
+    // setPointerCapture : la carte continue de recevoir les événements
+    // même si le pointeur sort de sa zone
     card.setPointerCapture(e.pointerId);
     card.classList.remove('settling');
     card.classList.add('dragging');
-    card.style.transition = 'none';
+    card.style.transition = 'none'; // pas d'animation : la carte colle au pointeur
 
     dragState = {
       card,
       id: card.dataset.id,
       pointerId: e.pointerId,
       clientY: e.clientY,
-      offsetY: e.clientY - card.getBoundingClientRect().top
+      offsetY: e.clientY - card.getBoundingClientRect().top // où on a attrapé la carte
     };
     rafId = requestAnimationFrame(dragLoop);
   }
 
+  // Pendant le glissement : on retient seulement la position (le travail est dans dragLoop)
   function onPointerMove(e) {
     if (dragState && e.pointerId === dragState.pointerId) dragState.clientY = e.clientY;
   }
 
+  // Fin du glissement (relâché ou interrompu) : la carte se range à sa place
   function onPointerEnd(e) {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
     cancelAnimationFrame(rafId);
@@ -539,7 +688,7 @@
 
     card.classList.remove('dragging');
     card.classList.add('settling');
-    layout(null);
+    layout(null); // la carte glisse jusqu'à son emplacement final
     announcePosition(id);
 
     const timer = setTimeout(() => {
@@ -549,12 +698,15 @@
     settleTimers.push(timer);
   }
 
+  // Un seul jeu d'écouteurs sur le plateau (au lieu d'un par carte) : plus léger,
+  // et ça marche aussi pour les cartes recréées à chaque partie.
   boardEl.addEventListener('pointerdown', onPointerDown);
   boardEl.addEventListener('pointermove', onPointerMove);
   boardEl.addEventListener('pointerup', onPointerEnd);
   boardEl.addEventListener('pointercancel', onPointerEnd);
 
   // --- Clavier : flèches haut / bas sur une carte ---
+  // (accessibilité : on peut jouer sans souris ni écran tactile)
   boardEl.addEventListener('keydown', (e) => {
     if (solved || loading || dragState) return;
     const card = e.target.closest('.card');
@@ -562,11 +714,11 @@
 
     const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     if (!dir) return;
-    e.preventDefault();
+    e.preventDefault(); // empêche la page de défiler avec les flèches
 
     const from = order.findIndex((o) => o.id === card.dataset.id);
     const to = from + dir;
-    if (to < 0 || to >= order.length) return;
+    if (to < 0 || to >= order.length) return; // déjà en haut / en bas
 
     const [moved] = order.splice(from, 1);
     order.splice(to, 0, moved);
@@ -575,7 +727,7 @@
   });
 
   // ============================================================
-  // VALIDATION
+  // 10. VALIDATION
   // ============================================================
   // Le résultat s'affiche dans la barre du bas (statut), sans bannière séparée
   const showResult = (kind, message) => setStatus(message, kind);
@@ -583,10 +735,11 @@
   // Plus grand groupe de cartes déjà dans le bon ordre les unes par rapport aux
   // autres (plus longue suite croissante). Une carte posée trop loin ne fait
   // donc pas passer toutes les autres en rouge.
+  // Exemple : ordre réel 1,2,3,4,5 et joueur 2,3,4,5,1 → seule la carte « 1 » est fausse.
   function longestOrderedSet(items) {
     const n = items.length;
-    const len = new Array(n).fill(1);
-    const prev = new Array(n).fill(-1);
+    const len = new Array(n).fill(1);   // len[i] = longueur de la meilleure suite finissant en i
+    const prev = new Array(n).fill(-1); // prev[i] = élément précédent dans cette suite
     let end = 0;
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < i; j++) {
@@ -597,19 +750,22 @@
       }
       if (len[i] > len[end]) end = i;
     }
+    // On remonte la suite pour récupérer les identifiants des bonnes cartes
     const ids = new Set();
     for (let k = end; k !== -1; k = prev[k]) ids.add(items[k].id);
     return ids;
   }
 
+  // Appelée au clic sur « Valider »
   function checkOrder() {
     if (solved || loading || !order.length) return;
     solved = true;
     validateBtn.disabled = true;
 
-    const correct = order.slice().sort((a, b) => a.year - b.year);
-    const inOrder = longestOrderedSet(order);
+    const correct = order.slice().sort((a, b) => a.year - b.year); // l'ordre exact
+    const inOrder = longestOrderedSet(order); // cartes bien placées entre elles
 
+    // Colore chaque carte : vert si bien placée, rouge sinon
     let correctCount = 0;
     order.forEach((item) => {
       const ok = inOrder.has(item.id);
@@ -620,7 +776,7 @@
       if (link) link.tabIndex = 0; // les liens deviennent accessibles au clavier
     });
 
-    boardEl.classList.add('solved');
+    boardEl.classList.add('solved'); // débloque les liens, cache les poignées (CSS)
     updateRail(railTicks.map((t) => parseFloat(t.style.top) || 0)); // révèle les repères
 
     const perfect = correctCount === CONFIG.CARDS;
@@ -633,18 +789,21 @@
     }
 
     // Après un court instant, les cartes se rangent dans le bon ordre
+    // (immédiatement si c'était parfait, sinon on laisse voir les erreurs)
     reorderTimer = setTimeout(() => {
       order = correct;
       layout(null);
       Object.values(cardEls).forEach((el) => el.setAttribute('aria-setsize', order.length));
     }, perfect ? 0 : CONFIG.REORDER_DELAY);
 
-    newGameBtn.focus({ preventScroll: true });
+    newGameBtn.focus({ preventScroll: true }); // le focus passe sur « Nouvelle partie »
   }
 
   // ============================================================
-  // NOUVELLE PARTIE
+  // 11. NOUVELLE PARTIE
   // ============================================================
+
+  // Verrouille / déverrouille l'interface pendant un chargement
   function setBusy(busy) {
     loading = busy;
     newGameBtn.disabled = busy;
@@ -652,10 +811,12 @@
     if (busy) validateBtn.disabled = true;
   }
 
+  // Lance une partie : remet à zéro, charge les événements, les mélange, affiche.
   async function newGame() {
-    if (loading) return;
+    if (loading) return; // évite de lancer deux chargements en même temps
     setBusy(true);
 
+    // Remise à zéro de tout ce qui concerne la partie précédente
     solved = false;
     dragState = null;
     cancelAnimationFrame(rafId);
@@ -669,9 +830,11 @@
     store.set('wt:mode', mode);
     setStatus('Chargement…', 'loading');
 
+    // 1) On utilise la partie préparée en avance si elle correspond à la difficulté
     let events = null;
     if (nextGame && nextGame.mode === mode) events = await nextGame.promise;
     nextGame = null;
+    // 2) Sinon (ou si elle a échoué) on en construit une maintenant
     if (!events) events = await buildGame(mode, (t) => setStatus(t, 'loading'));
 
     if (!events) {
@@ -680,9 +843,10 @@
       return;
     }
 
+    // On note les événements comme « déjà vus » pour ne pas les reproposer
     events.forEach((e) => played.add(eventKey(e)));
     let items = events.map((e, i) => ({
-      id: `c${i}`,
+      id: `c${i}`,              // identifiant interne de la carte (c0, c1...)
       text: cleanText(e.text),
       year: e.year,
       url: e.url
@@ -695,23 +859,26 @@
     validateBtn.disabled = false;
     setStatus('Prêt', 'ready');
 
-    prefetch(mode);
+    prefetch(mode); // on prépare déjà la partie suivante
   }
 
   // ============================================================
-  // ÉVÉNEMENTS & DÉMARRAGE
+  // 12. ÉVÉNEMENTS & DÉMARRAGE
   // ============================================================
   validateBtn.addEventListener('click', checkOrder);
   newGameBtn.addEventListener('click', newGame);
 
+  // Quand on change la difficulté : on la mémorise et on prépare une partie adaptée
+  // (le changement ne s'applique qu'à la prochaine partie)
   modeSelect.addEventListener('change', () => {
     store.set('wt:mode', modeSelect.value);
     if (!loading) prefetch(modeSelect.value);
   });
 
+  // Au chargement : on restaure la dernière difficulté choisie (« normal » par défaut)
   const savedMode = store.get('wt:mode', 'normal');
   modeSelect.value = MODES.includes(savedMode) ? savedMode : 'normal';
 
-  renderStats();
-  newGame();
+  renderStats(); // affiche les stats sauvegardées
+  newGame();     // lance la première partie
 })();
