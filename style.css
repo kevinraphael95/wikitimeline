@@ -142,6 +142,7 @@ main { flex: 1; }
   .year { padding-left: .5rem; }
   .actions { flex-direction: column; align-items: stretch; gap: .625rem; bottom: calc(.5rem + env(safe-area-inset-bottom, 0px)); }
   .actions__btns .btn { flex: 1; }
+  .status { flex: none; } /* en colonne, flex-basis serait une HAUTEUR : on la neutralise */
   .foot { display: none; }
 }
 
