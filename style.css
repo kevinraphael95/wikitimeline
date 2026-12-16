@@ -61,7 +61,7 @@ main { flex: 1; }
 
 /* ── Question + difficulté ──────────────────────────────── */
 .ask { display: block; }
-.ask h1 { font-family: var(--serif); font-weight: 600; font-size: clamp(1.4rem, 1.1rem + 1.2vw, 2.2rem); letter-spacing: -.015em; line-height: 1.2; }
+.ask h1 { font-family: var(--serif); font-weight: 600; font-size: clamp(1.55rem, 1.1rem + 1.2vw, 2.2rem); letter-spacing: -.015em; line-height: 1.2; }
 .ask h1 em { font-style: normal; color: var(--accent); }
 .select { appearance: none; -webkit-appearance: none; height: 2.625rem; padding: 0 2.25rem 0 .875rem; border: 1px solid var(--line); border-radius: .625rem; background: var(--surface); color: var(--ink); font-weight: 500; cursor: pointer; box-shadow: var(--shadow);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa6ba' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -159,7 +159,12 @@ main { flex: 1; }
 }
 /* Écran plus large : question plus grosse, toujours sur une ligne */
 @media (min-width: 1000px) {
-  .ask h1 { font-size: 1.9rem; }
+  .ask h1 { font-size: 2rem; }
+}
+/* Grand écran : la page s'élargit pour une question encore plus grosse */
+@media (min-width: 1200px) {
+  .app { max-width: 72rem; }
+  .ask h1 { font-size: 2.3rem; }
 }
 /* Écran large mais peu haut (portable, fenêtre réduite) : on resserre pour tout voir */
 @media (min-width: 681px) and (max-height: 780px) {
