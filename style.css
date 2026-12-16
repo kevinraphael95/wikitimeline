@@ -130,7 +130,7 @@ main { flex: 1; }
 
 /* ── Écrans étroits (téléphone, fenêtre réduite) ────────── */
 @media (max-width: 680px) {
-  .app { padding: .875rem .875rem .75rem; gap: .875rem; }
+  .app { padding: .875rem .875rem calc(9rem + env(safe-area-inset-bottom, 0px)); gap: .875rem; } /* 9rem = place de la barre fixe en bas */
   .top__right { display: contents; }
   .icon-btn { order: 2; }
   .stats { order: 3; width: 100%; }
@@ -140,7 +140,7 @@ main { flex: 1; }
   .board-wrap { gap: 0; }
   .rail { display: none; }
   .year { padding-left: .5rem; }
-  .actions { flex-direction: column; align-items: stretch; gap: .625rem; bottom: calc(.5rem + env(safe-area-inset-bottom, 0px)); }
+  .actions { position: fixed; left: 0; right: 0; bottom: 0; flex-direction: column; align-items: stretch; gap: .625rem; border-radius: var(--r) var(--r) 0 0; border-width: 1px 0 0; padding: .75rem .875rem calc(.75rem + env(safe-area-inset-bottom, 0px)); }
   .actions__btns .btn { flex: 1; }
   .status { flex: none; min-height: 3rem; } /* hauteur de 2 lignes réservée : la barre ne bouge plus quand le message change */
   .foot { display: none; }
@@ -155,6 +155,10 @@ main { flex: 1; }
 /* Assez large : la question ne passe jamais à la ligne */
 @media (min-width: 900px) {
   .ask h1 { white-space: nowrap; }
+}
+/* Écran plus large : question plus grosse, toujours sur une ligne */
+@media (min-width: 1000px) {
+  .ask h1 { font-size: 1.9rem; }
 }
 /* Écran large mais peu haut (portable, fenêtre réduite) : on resserre pour tout voir */
 @media (min-width: 681px) and (max-height: 780px) {
