@@ -35,6 +35,11 @@
   <header class="top">
     <div class="brand"><span class="brand__mark" aria-hidden="true">W</span>Wiki Timeline</div>
     <div class="top__right">
+      <div class="stats" role="group" aria-label="Statistiques">
+        <div class="stat" id="stat-streak"><span class="stat__v" id="s-streak">0</span><span class="stat__l">Série</span></div>
+        <div class="stat"><span class="stat__v" id="s-best">0</span><span class="stat__l">Record</span></div>
+        <div class="stat"><span class="stat__v" id="s-perfect">0/0</span><span class="stat__l">Parfaites</span></div>
+      </div>
       <div class="mode">
         <label class="sr-only" for="modeSelect">Difficulté</label>
         <select id="modeSelect" class="select" title="Facile : pages très célèbres · Difficile : aucun filtre">
@@ -42,11 +47,6 @@
           <option value="normal">Normal</option>
           <option value="hard">Difficile</option>
         </select>
-      </div>
-      <div class="stats" role="group" aria-label="Statistiques">
-        <div class="stat" id="stat-streak"><span class="stat__v" id="s-streak">0</span><span class="stat__l">Série</span></div>
-        <div class="stat"><span class="stat__v" id="s-best">0</span><span class="stat__l">Record</span></div>
-        <div class="stat"><span class="stat__v" id="s-perfect">0/0</span><span class="stat__l">Parfaites</span></div>
       </div>
       <button id="themeToggle" class="icon-btn" type="button" aria-label="Changer de thème"></button>
     </div>
