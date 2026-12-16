@@ -123,6 +123,7 @@
   const railEl = $('rail');                        // la ligne verticale à gauche
   const validateBtn = $('validateBtn');            // bouton « Valider »
   const newGameBtn = $('newGameBtn');              // bouton « Nouvelle partie »
+  const actionsEl = document.querySelector('.actions'); // barre du bas (statut + boutons)
   const modeSelect = $('modeSelect');              // menu de difficulté
 
   // ============================================================
@@ -610,8 +611,10 @@
     // Défilement automatique près des bords de l’écran
     // (plus on est près du bord, plus ça défile vite)
     const edge = CONFIG.EDGE_SCROLL;
+    // Le bord du bas est le haut de la barre d'action (sinon la zone serait cachée dessous)
+    const bottom = Math.min(window.innerHeight, actionsEl.getBoundingClientRect().top);
     if (clientY < edge) window.scrollBy(0, -Math.ceil((edge - clientY) / 5));
-    else if (clientY > window.innerHeight - edge) window.scrollBy(0, Math.ceil((clientY - (window.innerHeight - edge)) / 5));
+    else if (clientY > bottom - edge) window.scrollBy(0, Math.ceil((clientY - (bottom - edge)) / 5));
 
     // 1) La carte suit le pointeur, bornée à l'intérieur du plateau
     const boardRect = boardEl.getBoundingClientRect();
