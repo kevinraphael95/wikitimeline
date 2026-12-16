@@ -232,7 +232,7 @@
   // met la première lettre en majuscule et enlève le point final.
   function cleanText(text) {
     let t = (text || '').trim();
-    t = t.replace(/_/g, ' ').replace(/\[.*?\]/g, '').replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1');
+    t = t.replace(/_/g, ' ').replace(/\[.*?\]/g, '').replace(/\s*\([^()]*photo[^()]*\)/gi, '').replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1');
     t = t.charAt(0).toUpperCase() + t.slice(1);
     return t.replace(/\.$/, '').trim();
   }
