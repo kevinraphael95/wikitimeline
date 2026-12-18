@@ -16,7 +16,8 @@
    2. ÉTAT            Les variables qui décrivent « où en est le jeu »
                       (ordre des cartes, partie finie ?, drag en cours ?).
    3. DOM             Raccourcis vers les éléments de index.html.
-   4. STOCKAGE        Sauvegarde locale (statistiques, thème, style, difficulté).
+   4. STOCKAGE        Sauvegarde locale : UNE seule clé « wt » dans localStorage
+                      (statistiques, thème, style, difficulté).
    5. THÈME           Bouton clair / sombre.
    5b. STYLE          Bouton qui bascule entre style.css (principal) et
                       alt-style.css (alternatif).
@@ -62,6 +63,9 @@
      alt-style.css l'affiche. L'image est choisie par bestImage() : on écarte
      les drapeaux, cartes, logos et blasons, et on préfère la page qui parle
      vraiment de l'événement. Cartes et SVG seulement en dernier recours ; s'il manque une image, fillMissingImages() la cherche ; sinon fond par défaut (.noimg).
+   • Stockage : une seule clé « wt » = { stats, mode, theme, style }.
+     Le script du <head> d'index.html migre les anciennes clés
+     (wt:stats, wt:mode, theme, style) au premier chargement.
 
    POUR MODIFIER LE JEU
    --------------------
@@ -178,17 +182,29 @@
   const modeSelect = $('modeSelect');              // menu de difficulté
 
   // ============================================================
-  // 4. STOCKAGE : sauvegarde locale (tolérant aux navigateurs qui le bloquent)
+  // 4. STOCKAGE : une seule clé « wt » (tolérant aux navigateurs qui bloquent)
   // ============================================================
+  // Tout est dans localStorage['wt'] sous forme d'objet JSON :
+  //   { stats: {...}, mode: 'normal', theme: 'dark', style: 'alt' }
   // localStorage peut lever une erreur (navigation privée, cookies bloqués...).
-  // Ces deux fonctions avalent l'erreur : le jeu marche même sans sauvegarde.
+  // Les erreurs sont avalées : le jeu marche même sans sauvegarde.
+  // (La migration des anciennes clés est faite par le script du <head>.)
   const store = {
+    data: null,
+    load() {
+      if (!this.data) {
+        try { this.data = JSON.parse(localStorage.getItem('wt') || '{}') || {}; }
+        catch (e) { this.data = {}; }
+      }
+      return this.data;
+    },
     get(key, fallback) {
-      try { const v = localStorage.getItem(key); return v === null ? fallback : v; }
-      catch (e) { return fallback; }
+      const v = this.load()[key];
+      return v === undefined ? fallback : v;
     },
     set(key, value) {
-      try { localStorage.setItem(key, value); } catch (e) { /* ignoré */ }
+      this.load()[key] = value;
+      try { localStorage.setItem('wt', JSON.stringify(this.data)); } catch (e) { /* ignoré */ }
     }
   };
 
@@ -196,7 +212,7 @@
   let stats = { played: 0, perfect: 0, streak: 0, best: 0 };
   try {
     // On recharge les stats enregistrées lors d'une visite précédente
-    const saved = JSON.parse(store.get('wt:stats', 'null'));
+    const saved = store.get('stats', null);
     if (saved && typeof saved === 'object') stats = Object.assign(stats, saved);
   } catch (e) { /* ignoré */ }
 
@@ -219,7 +235,7 @@
     } else {
       stats.streak = 0; // une erreur casse la série
     }
-    store.set('wt:stats', JSON.stringify(stats));
+    store.set('stats', stats);
     renderStats();
   }
 
@@ -577,6 +593,7 @@
 
   // Deux niveaux de cache : mémoire (eventsCache) puis sessionStorage.
   // Redemander la même date est donc instantané.
+  // (Le cache reste dans sessionStorage : il disparaît à la fermeture de l'onglet.)
   const eventsCache = new Map();
 
   // Récupère tous les événements d'un jour donné (ex. « 14/07 »).
@@ -1199,7 +1216,7 @@
     window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
 
     const mode = modeSelect.value;
-    store.set('wt:mode', mode);
+    store.set('mode', mode);
     setStatus('Chargement…', 'loading');
 
     // 1) On utilise la partie préparée en avance si elle correspond à la difficulté
@@ -1255,12 +1272,12 @@
   // Quand on change la difficulté : on la mémorise et on prépare une partie adaptée
   // (le changement ne s'applique qu'à la prochaine partie)
   modeSelect.addEventListener('change', () => {
-    store.set('wt:mode', modeSelect.value);
+    store.set('mode', modeSelect.value);
     if (!loading) prefetch(modeSelect.value);
   });
 
   // Au chargement : on restaure la dernière difficulté choisie (« normal » par défaut)
-  const savedMode = store.get('wt:mode', 'normal');
+  const savedMode = store.get('mode', 'normal');
   modeSelect.value = MODES.includes(savedMode) ? savedMode : 'normal';
 
   renderStats(); // affiche les stats sauvegardées
