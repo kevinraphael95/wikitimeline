@@ -276,26 +276,21 @@
   // encodeURIComponent gère déjà « , » et « & » ; il faut ajouter « - ».
   const encodeFragment = (s) => encodeURIComponent(s).replace(/-/g, '%2D');
 
-  // Lien vers la page de l'événement (celle sur laquelle on clique), ouverte à
-  // l'endroit qui en parle. Le navigateur essaie dans l'ordre, jusqu'à trouver :
-  //   1) la date exacte (« 28 septembre 2023 »)  2) la phrase entière
-  //   3) son début  4) sa fin
-  // Pas de recherche de l'année seule : elle tombe souvent sur un autre passage
-  // (ex. l'infobox). Si rien n'est trouvé, la page s'ouvre simplement en haut.
+  // Lien vers la page d'où vient la phrase : la page Wikipédia du jour
+  // (« 28 septembre »), qui liste les événements de ce jour. On y surligne la phrase
+  // (entière, puis son début, puis sa fin). S'il n'y a pas de date connue, on
+  // retombe sur la page de l'événement.
   function deepLink(url, e) {
-    if (!url) return url;
-    const parts = [];
-    if (e.mm && e.year > 0) {
-      const day = Number(e.dd) === 1 ? '1er' : String(Number(e.dd));
-      parts.push(`${day} ${MONTHS_FR[Number(e.mm) - 1]} ${e.year}`);
-    }
+    if (!e.mm) return url;
+    const day = Number(e.dd) === 1 ? '1er' : String(Number(e.dd));
+    const page = 'https://fr.wikipedia.org/wiki/' + day + '_' + MONTHS_FR[Number(e.mm) - 1];
     const words = cleanText(e.text).replace(/[.!?]+$/, '').split(/\s+/);
-    parts.push(words.join(' '));                           // phrase entière
+    const parts = [words.join(' ')];                       // phrase entière
     if (words.length > 6) {
       parts.push(words.slice(0, 5).join(' '));             // début
       parts.push(words.slice(-5).join(' '));               // fin
     }
-    return url + '#:~:' + parts.map((p) => 'text=' + encodeFragment(p)).join('&');
+    return page + '#:~:' + parts.map((p) => 'text=' + encodeFragment(p)).join('&');
   }
 
   // L'événement contient-il un mot de la liste « récurrent » ?
