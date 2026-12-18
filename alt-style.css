@@ -14,7 +14,7 @@
   --ok: #14733a; --bad: #b42323; --focus: #2748c9;
   --serif: 'Source Serif 4', Georgia, serif;
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
-  --th: 20.5rem; /* hauteur d'une carte en mise en page horizontale */
+  --th: 22rem; /* hauteur d'une carte en mise en page horizontale */
 }
 [data-theme="dark"] {
   --bg: #0e131b; --ink: #e9eef6; --mute: #9aa6ba; --line: #263043;
@@ -97,6 +97,9 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
 /* Texte */
 .content { flex: 1; min-height: 0; min-width: 0; display: flex; overflow: hidden; }
 .title { font-family: var(--sans); font-size: .94rem; font-weight: 600; line-height: 1.35; overflow: hidden; overflow-wrap: anywhere; }
+/* Phrases longues : police réduite pour que tout le texte rentre (classes ajoutées par script.js) */
+.title.long  { font-size: .84rem; line-height: 1.3; }
+.title.xlong { font-size: .76rem; line-height: 1.25; }
 .title a { color: inherit; text-decoration: none; pointer-events: none; }
 #board.solved .title a { pointer-events: auto; text-decoration: underline; text-underline-offset: 3px; }
 
@@ -157,7 +160,7 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .grip::before { content: ''; display: block; width: .625rem; height: 1.125rem; background: radial-gradient(circle, var(--grip-dot) 1.6px, transparent 1.8px) 0 0 / 5px 6px; }
   #board.solved .grip { display: none; }
   .content { position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
-  .title { font-size: .95rem; }
+  .title, .title.long, .title.xlong { font-size: .95rem; line-height: 1.35; }
   .year { position: relative; z-index: 1; grid-column: 3; grid-row: 1; text-align: right; min-height: 0; min-width: 0; font-size: 1.15rem; white-space: nowrap; transform: translateX(-6px); }
   .card.correct .year, .card.wrong .year { transform: none; }
 
