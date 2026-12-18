@@ -148,11 +148,11 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .card { height: auto; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: .6rem; row-gap: .3rem; padding: .8rem .9rem; overflow: hidden; }
 
   /* Fond : l'image n'est plus nette, juste une ambiance de couleurs très floue */
-  .im { position: absolute; inset: 0; width: auto; height: auto; margin: 0; border-radius: 0; opacity: .55; z-index: 0; pointer-events: none; }
+  .im { position: absolute; inset: 0; width: auto; height: auto; margin: 0; border-radius: 0; opacity: .22; z-index: 0; pointer-events: none; }
   .im::before { inset: -40px; filter: blur(32px) saturate(1.3); background-size: cover; }
   .im::after { content: none; }
   .im.noimg { display: none !important; } /* pas d'image : pas de « W » */
-  .card.correct .im, .card.wrong .im { opacity: .3; }
+  .card.correct .im, .card.wrong .im { opacity: .12; }
 
   .grip { position: relative; z-index: 1; grid-column: 1; grid-row: 1; width: 1.2rem; height: 2.2rem; border-radius: 0;
     background: radial-gradient(circle, var(--grip-dot) 1.5px, transparent 1.7px) center / 6px 6px; }
