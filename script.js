@@ -193,7 +193,7 @@
     data: null,
     load() {
       if (!this.data) {
-        try { this.data = JSON.parse(localStorage.getItem('wt') || '{}') || {}; }
+        try { this.data = JSON.parse(localStorage.getItem('wikitimeline') || '{}') || {}; }
         catch (e) { this.data = {}; }
       }
       return this.data;
@@ -204,7 +204,7 @@
     },
     set(key, value) {
       this.load()[key] = value;
-      try { localStorage.setItem('wt', JSON.stringify(this.data)); } catch (e) { /* ignoré */ }
+      try { localStorage.setItem('wikitimeline', JSON.stringify(this.data)); } catch (e) { /* ignoré */ }
     }
   };
 
