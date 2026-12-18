@@ -285,14 +285,18 @@
     const month = MONTHS_FR[Number(e.mm) - 1];
     const day = Number(e.dd) === 1 ? '1er' : String(Number(e.dd));
     const parts = [];
-    if (e.year > 0) {
-      parts.push(`${day} ${month} ${e.year}`);
-      parts.push(String(e.year));
-    } else {
-      // Avant J.-C. : la mise en forme varie trop d'une page à l'autre,
-      // on cherche seulement le jour et le mois.
-      parts.push(`${day} ${month}`);
-    }
+  
+    // 1) La date exacte, très spécifique (« 28 septembre 2023 »)
+    if (e.year > 0) parts.push(`${day} ${month} ${e.year}`);
+
+    // 2) Les 2 mots les plus longs de la phrase de l'événement (souvent des noms propres
+    //    ou des termes précis), plus fiables qu'une année seule
+    const words = [...new Set(cleanText(e.text).match(/[\p{L}]{7,}/gu) || [])]
+      .sort((a, b) => b.length - a.length)
+      .slice(0, 2);
+    words.forEach((w) => parts.push(w));
+
+    if (!parts.length) return url;
     return url + '#:~:' + parts.map((p) => 'text=' + encodeFragment(p)).join('&');
   }
 
