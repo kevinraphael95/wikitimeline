@@ -48,11 +48,13 @@
      joueur réfléchit, pour que « Nouvelle partie » soit quasi instantané.
    • Rien n'est jamais bloquant : en cas d'échec réseau, on réessaie ou
      on assouplit les filtres plutôt que de planter.
+   • Abandonner une partie (« Nouvelle partie » sans valider) casse la série.
 
    POUR MODIFIER LE JEU
    --------------------
    • Nombre de cartes, difficulté, délais  → CONFIG (juste en dessous)
    • Mots qui excluent un événement         → RECURRING_KEYWORDS
+   • Mots qui rendent un événement flou     → VAGUE_NOUNS
    • Apparence                              → style.css
    ================================================================ */
 
@@ -69,14 +71,23 @@
     GAP: 12,                    // Espace entre les cartes (px)
     CARDS: 5,                   // Cartes par partie
     ATTEMPTS: { easy: 10, normal: 6, hard: 6 }, // Dates essayées avant d’assouplir
+    FALLBACK_ATTEMPTS: 3,       // Dates essayées si la partie préparée à l'avance a échoué
     SAMPLE: 100,                // Événements analysés pour la popularité
     BATCH: 50,                  // Max de titres par requête pageviews
+    PAGES_PER_EVENT: 3,         // Pages liées prises en compte pour la popularité d'un événement
     FETCH_TIMEOUT: 12000,       // ms : au-delà, on abandonne la requête
     MIN_YEAR_GAP: 2,            // Écart minimum entre deux années (assoupli en dernier recours)
+    MIN_WORDS: 6,               // Un événement plus court est jugé trop flou
     THRESHOLDS: { easy: 30000, normal: 10000, hard: 0 }, // Vues sur 30 jours
     REORDER_DELAY: 1100,        // ms avant de remettre les cartes dans le bon ordre
     EDGE_SCROLL: 70             // Zone de défilement auto en bord d’écran (px)
   };
+
+  // Transition appliquée aux cartes par le script (position + effets visuels).
+  // Elle doit lister TOUTES les propriétés animées, car une transition écrite
+  // en inline remplace entièrement celle du CSS.
+  const CARD_TRANSITION = 'transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), '
+    + 'box-shadow .2s, border-color .2s, background .2s, opacity .2s, scale .2s';
 
   // Les 3 niveaux de difficulté (doivent correspondre aux <option> du HTML)
   const MODES = ['easy', 'normal', 'hard'];
@@ -91,6 +102,9 @@
     'championnat', 'coupe du monde', 'grand prix', 'festival de cannes', 'oscars',
     'grammy', 'eurovision', 'sommet'
   ];
+
+  // Noms génériques qui ne veulent rien dire seuls (« la guerre », « le traité »...)
+  const VAGUE_NOUNS = 'guerre|bataille|conflit|révolution|traité|crise|rébellion|insurrection|offensive|campagne|invasion|coup d[\'’]état|attaque|accord|pacte';
 
   // Si l'utilisateur a demandé moins d'animations dans son système,
   // on évite le défilement animé.
@@ -230,12 +244,18 @@
   }
 
   // Nettoie le texte d'un événement : retire les [1], les espaces en trop,
-  // met la première lettre en majuscule et enlève le point final.
+  // la ponctuation parasite à la fin (, ; : - ... et symboles),
+  // met la première lettre en majuscule.
   function cleanText(text) {
     let t = (text || '').trim();
-    t = t.replace(/_/g, ' ').replace(/\[.*?\]/g, '').replace(/\s*\([^()]*(?:photo|image|logo)[^()]*\)/gi, '').replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1');
-    t = t.charAt(0).toUpperCase() + t.slice(1);
-    return t.replace(/\.$/, '').trim();
+    t = t.replace(/_/g, ' ')
+         .replace(/\[.*?\]/g, '')
+         .replace(/\s*\([^()]*(?:photo|image|logo)[^()]*\)/gi, '')
+         .replace(/\s+/g, ' ')
+         .replace(/\s+([.,;:!?])/g, '$1');
+    // Retire tout ce qui traîne à la fin, sauf les fermetures légitimes : ) » " ” ’ '
+    t = t.replace(/[^\p{L}\p{N})»"”’']+$/u, '').trim();
+    return t.charAt(0).toUpperCase() + t.slice(1);
   }
 
   // Année affichable : -44 → « 44 av. J.-C. »
@@ -250,16 +270,51 @@
     return RECURRING_KEYWORDS.some((k) => t.includes(k));
   }
 
-  // L’année apparaît-elle dans la phrase affichée ? (spoiler)
-  // Ex. « En 1789, la Bastille est prise » donnerait la réponse.
+  // Nombre romain (pour les siècles : 18 → « XVIII »)
+  function toRoman(n) {
+    const map = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+                 [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+    let r = '';
+    for (const [v, s] of map) while (n >= v) { r += s; n -= v; }
+    return r;
+  }
+
+  // L’année (ou son siècle) apparaît-elle dans la phrase affichée ? (spoiler)
+  // • Années à 3-4 chiffres : le nombre isolé (« 1789 », « 1789-1799 »).
+  // • Années à 1-2 chiffres : seulement après « en », « an », « l'an » (sinon « 5 » matche tout).
+  // • Siècle : « XVIIIe siècle », « Ier siècle »...
   function leaksYear(e) {
-    return new RegExp('\\b' + Math.abs(e.year) + '\\b').test(e.text || '');
+    const text = e.text || '';
+    const y = Math.abs(e.year);
+    const numRe = y >= 100
+      ? new RegExp('(?<!\\d)' + y + '(?!\\d)')
+      : new RegExp('(?:\\ban|\\ben|l[\'’]an)\\s+' + y + '(?!\\d)', 'i');
+    if (numRe.test(text)) return true;
+    const century = Math.max(1, Math.ceil(y / 100));
+    return new RegExp('\\b' + toRoman(century) + '(?:e|er|ème)?\\s+siècle', 'i').test(text);
+  }
+
+  // L'événement est-il trop flou pour être compris sans contexte ?
+  // • Trop court (moins de CONFIG.MIN_WORDS mots).
+  // • Ou il parle de « la guerre / le traité / la bataille... » sans dire lesquels
+  //   (rien de précis ensuite : pas de « de », « du », « d' », nom propre...).
+  // Ex. « L'Italie rejoint la guerre » → flou. « L'Italie rejoint la guerre de Crimée » → ok.
+  function isUnclearEvent(text) {
+    const t = (text || '').trim();
+    if (t.split(/\s+/).length < CONFIG.MIN_WORDS) return true;
+    const m = new RegExp('(?<!\\p{L})(?:la|le|les|cette|ce)\\s+(?:' + VAGUE_NOUNS + ')(?!\\p{L})(.*)$', 'iu').exec(t);
+    if (!m) return false;
+    // Ce qui suit précise-t-il de quoi on parle ?
+    return !/^\s+(?:de |du |des |d['’]|contre |entre |mondiale|civile|froide|sainte|[A-ZÉÈÀ0-9])/.test(m[1]);
   }
 
   // Un événement est utilisable s'il n'est pas récurrent, ne révèle pas
-  // son année et n'a pas déjà été joué.
+  // son année, est assez clair et n'a pas déjà été joué.
   function isUsableEvent(e) {
-    return !isRecurringEvent(e.text) && !leaksYear(e) && !played.has(eventKey(e));
+    return !isRecurringEvent(e.text)
+      && !leaksYear(e)
+      && !isUnclearEvent(e.text)
+      && !played.has(eventKey(e));
   }
 
   // Garde au plus `count` événements dont les années sont espacées d’au moins `minGap`
@@ -298,12 +353,17 @@
   // On ne garde que l’essentiel de chaque événement (léger à mettre en cache)
   // Renvoie null si l'événement est incomplet.
   function normalizeEvent(e) {
-    const p = e && e.pages && e.pages[0];
+    const pages = (e && e.pages) || [];
+    const p = pages[0];
     if (!p || !p.title || !Number.isFinite(e.year) || !e.text) return null;
+    // Les premières pages liées (sans doublon) : servent à estimer la popularité
+    const titles = [...new Set(pages.map((x) => x && x.title).filter(Boolean)
+      .map((t) => t.replace(/_/g, ' ')))].slice(0, CONFIG.PAGES_PER_EVENT);
     return {
       text: e.text,                                  // la phrase affichée sur la carte
       year: e.year,                                  // l'année (cachée jusqu'à la validation)
       title: p.title.replace(/_/g, ' '),             // titre de la page Wikipédia liée
+      titles,                                        // titres des premières pages liées
       url: (p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page) || null
     };
   }
@@ -384,26 +444,37 @@
     return out;
   }
 
-  // Ne garde que les événements dont la page Wikipédia est assez consultée.
+  // Titres à examiner pour un événement (anciens caches : seulement `title`)
+  const titlesOf = (e) => (e.titles && e.titles.length ? e.titles : [e.title]);
+
+  // Ne garde que les événements dont les pages Wikipédia sont assez consultées.
   // C'est ce qui fait la difficulté : « Facile » = pages très célèbres.
+  // La popularité d'un événement = moyenne des vues de ses premières pages liées
+  // (la première page seule est parfois un lieu ou un détail secondaire).
   async function filterByPopularity(list, minViews) {
     const sample = list.slice(0, CONFIG.SAMPLE);
+    const allTitles = [...new Set(sample.flatMap(titlesOf))];
     const chunks = [];
-    for (let i = 0; i < sample.length; i += CONFIG.BATCH) chunks.push(sample.slice(i, i + CONFIG.BATCH));
+    for (let i = 0; i < allTitles.length; i += CONFIG.BATCH) chunks.push(allTitles.slice(i, i + CONFIG.BATCH));
 
     // Les paquets sont demandés en parallèle
-    const parts = await Promise.all(chunks.map((c) => getBatchPageviews(c.map((e) => e.title))));
+    const parts = await Promise.all(chunks.map((c) => getBatchPageviews(c)));
     if (parts.some((p) => p === null)) return sample; // stats indisponibles : pas de filtre
 
     const views = Object.assign({}, ...parts);
-    return sample.filter((e) => (views[e.title] || 0) >= minViews);
+    return sample.filter((e) => {
+      const t = titlesOf(e);
+      const avg = t.reduce((sum, title) => sum + (views[title] || 0), 0) / t.length;
+      return avg >= minViews;
+    });
   }
 
   // Construit une partie complète. Renvoie un tableau de CARDS événements, ou null.
   // Principe : on tire une date au hasard, on filtre, et si on n'a pas
   // assez d'événements on recommence avec une autre date.
-  async function buildGame(mode, report = () => {}) {
-    const attempts = CONFIG.ATTEMPTS[mode];
+  // `maxAttempts` (optionnel) limite le nombre de dates essayées.
+  async function buildGame(mode, report = () => {}, maxAttempts) {
+    const attempts = maxAttempts || CONFIG.ATTEMPTS[mode];
 
     for (let i = 0; i < attempts; i++) {
       const last = i === attempts - 1;
@@ -455,7 +526,7 @@
       const el = cardEls[item.id];
       if (!el) return;
       if (item.id !== excludeId) {
-        el.style.transition = 'transform 0.3s cubic-bezier(0.16, 1, 0.3, 1)';
+        el.style.transition = CARD_TRANSITION;
         el.style.transform = `translateY(${y}px)`;
       }
       el.setAttribute('aria-posinset', i + 1); // accessibilité : « carte 2 sur 5 »
@@ -780,7 +851,7 @@
     });
 
     boardEl.classList.add('solved'); // débloque les liens, cache les poignées (CSS)
-    updateRail(railTicks.map((t) => parseFloat(t.style.top) || 0)); // révèle les repères
+    layout(null);                    // `solved` est vrai : les repères du rail s'allument
 
     const perfect = correctCount === CONFIG.CARDS;
     recordResult(perfect);
@@ -819,6 +890,10 @@
     if (loading) return; // évite de lancer deux chargements en même temps
     setBusy(true);
 
+    // Partie abandonnée (cartes affichées mais jamais validées) : ça casse la série,
+    // sinon on pourrait zapper les parties difficiles sans rien risquer.
+    if (order.length && !solved) recordResult(false);
+
     // Remise à zéro de tout ce qui concerne la partie précédente
     solved = false;
     dragState = null;
@@ -835,10 +910,21 @@
 
     // 1) On utilise la partie préparée en avance si elle correspond à la difficulté
     let events = null;
-    if (nextGame && nextGame.mode === mode) events = await nextGame.promise;
+    let usedPrefetch = false;
+    if (nextGame && nextGame.mode === mode) {
+      usedPrefetch = true;
+      events = await nextGame.promise;
+    }
     nextGame = null;
-    // 2) Sinon (ou si elle a échoué) on en construit une maintenant
-    if (!events) events = await buildGame(mode, (t) => setStatus(t, 'loading'));
+    // 2) Sinon (ou si elle a échoué) on en construit une maintenant.
+    //    Si la partie préparée a déjà échoué, on limite les essais pour ne pas doubler l'attente.
+    if (!events) {
+      events = await buildGame(
+        mode,
+        (t) => setStatus(t, 'loading'),
+        usedPrefetch ? CONFIG.FALLBACK_ATTEMPTS : undefined
+      );
+    }
 
     if (!events) {
       setBusy(false);
