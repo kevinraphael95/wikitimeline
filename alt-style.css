@@ -153,7 +153,7 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .im, .im[hidden] { display: none !important; }
 
   /* Poignée à points (comme style.css), zone de toucher large */
-  .grip { position: relative; z-index: 1; grid-column: 1; grid-row: 1; align-self: stretch; display: flex; align-items: center; justify-content: center; width: auto; height: auto; margin: 0 0 0 -.375rem; padding: 0 .625rem; border-radius: 0; background: none; opacity: .45; }
+  .grip { position: relative; top: 0; left: 0; z-index: 1; grid-column: 1; grid-row: 1; align-self: stretch; display: flex; align-items: center; justify-content: center; width: auto; height: auto; margin: 0 0 0 -.375rem; padding: 0 .625rem; border-radius: 0; background: none; opacity: .45; }
   .grip::before { content: ''; display: block; width: .625rem; height: 1.125rem; background: radial-gradient(circle, var(--grip-dot) 1.6px, transparent 1.8px) 0 0 / 5px 6px; }
   #board.solved .grip { display: none; }
   .content { position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
