@@ -10,16 +10,32 @@
 <!-- Logo de l'onglet : carré bleu avec un « W » (intégré, aucun fichier à ajouter) -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232748c9'/%3E%3Ctext x='32' y='45' font-size='38' font-family='Georgia,serif' font-weight='700' text-anchor='middle' fill='white'%3EW%3C/text%3E%3C/svg%3E" />
 
-<!-- Thème appliqué AVANT le CSS : pas de flash clair/sombre (clé "theme", sinon préférence système) -->
+<!-- Thème appliqué AVANT le CSS : pas de flash clair/sombre.
+     Sauvegarde : une seule clé "wt" = { stats, mode, theme, style }.
+     Au premier passage, les anciennes clés (wt:stats, wt:mode, theme, style) sont migrées puis supprimées. -->
 <script>
   (function () {
-    var t = "light";
-    var s = "default";
+    var d = {};
     try {
-      t = localStorage.getItem("theme") ||
-          (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-      s = localStorage.getItem("style") === "alt" ? "alt" : "default";
+      var raw = localStorage.getItem("wt");
+      if (raw) {
+        d = JSON.parse(raw) || {};
+      } else {
+        var st = localStorage.getItem("wt:stats");
+        if (st) d.stats = JSON.parse(st);
+        var m = localStorage.getItem("wt:mode");
+        if (m) d.mode = m;
+        var t0 = localStorage.getItem("theme");
+        if (t0) d.theme = t0;
+        var s0 = localStorage.getItem("style");
+        if (s0) d.style = s0;
+        localStorage.setItem("wt", JSON.stringify(d));
+        ["wt:stats", "wt:mode", "theme", "style"].forEach(function (k) { localStorage.removeItem(k); });
+      }
     } catch (e) {}
+
+    var t = d.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    var s = d.style === "alt" ? "alt" : "default";
     document.documentElement.dataset.theme = t;
     document.documentElement.style.colorScheme = t;
     document.documentElement.dataset.style = s;
