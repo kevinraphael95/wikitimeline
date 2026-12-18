@@ -275,28 +275,17 @@
   // encodeURIComponent gère déjà « , » et « & » ; il faut ajouter « - ».
   const encodeFragment = (s) => encodeURIComponent(s).replace(/-/g, '%2D');
 
-  // Lien Wikipédia qui défile directement vers la date de l'événement.
-  // Les pages très générales (« Seconde Guerre mondiale »...) sont longues :
-  // le navigateur ouvre la page, défile jusqu'au texte et le surligne.
-  // 1er essai : « 14 juillet 1789 » ; 2e essai (si le 1er est introuvable) : « 1789 ».
-  // Si rien n'est trouvé, la page s'ouvre simplement en haut (aucun risque de casse).
+  // Lien Wikipédia qui défile jusqu'à la phrase de l'événement.
+  // On essaie la phrase entière, puis son début, puis sa fin : l'article ne la
+  // recopie pas toujours mot pour mot, mais un morceau a plus de chances d'y être.
   function deepLink(url, e) {
-    if (!url || !e.mm) return url;
-    const month = MONTHS_FR[Number(e.mm) - 1];
-    const day = Number(e.dd) === 1 ? '1er' : String(Number(e.dd));
-    const parts = [];
-  
-    // 1) La date exacte, très spécifique (« 28 septembre 2023 »)
-    if (e.year > 0) parts.push(`${day} ${month} ${e.year}`);
-
-    // 2) Les 2 mots les plus longs de la phrase de l'événement (souvent des noms propres
-    //    ou des termes précis), plus fiables qu'une année seule
-    const words = [...new Set(cleanText(e.text).match(/[\p{L}]{7,}/gu) || [])]
-      .sort((a, b) => b.length - a.length)
-      .slice(0, 2);
-    words.forEach((w) => parts.push(w));
-
-    if (!parts.length) return url;
+    if (!url) return url;
+    const words = cleanText(e.text).replace(/[.!?]+$/, '').split(/\s+/);
+    const parts = [words.join(' ')];                       // phrase entière
+    if (words.length > 6) {
+      parts.push(words.slice(0, 5).join(' '));             // début
+      parts.push(words.slice(-5).join(' '));               // fin
+    }
     return url + '#:~:' + parts.map((p) => 'text=' + encodeFragment(p)).join('&');
   }
 
