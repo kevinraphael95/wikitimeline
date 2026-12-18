@@ -12,7 +12,7 @@
    COMMENT LE FICHIER EST ORGANISÉ (dans l'ordre, de haut en bas)
    --------------------------------------------------------------
    1. CONFIGURATION   Tous les réglages modifiables au même endroit
-                      (nombre de cartes, difficulté, délais...).
+                      (nombre de cartes, difficulté, délais, filtres d'images...).
    2. ÉTAT            Les variables qui décrivent « où en est le jeu »
                       (ordre des cartes, partie finie ?, drag en cours ?).
    3. DOM             Raccourcis vers les éléments de index.html.
@@ -23,8 +23,8 @@
    6. UTILITAIRES     Petites fonctions réutilisables (mélanger, nettoyer
                       un texte, filtrer les événements, lien vers la date
                       dans la page Wikipédia...).
-   7. DONNÉES         Appels à l'API de Wikipédia + filtre de popularité
-                      + construction d'une partie (buildGame).
+   7. DONNÉES         Appels à l'API de Wikipédia + choix de l'image + filtre
+                      de popularité + construction d'une partie (buildGame).
    8. MISE EN PAGE    Positionnement des cartes (layout) et du rail
                       (la ligne verticale avec les points) + affichage (render).
    9. DRAG & DROP     Souris, doigt et clavier pour déplacer les cartes.
@@ -59,13 +59,16 @@
    • Les liens Wikipédia utilisent un « fragment de texte » (#:~:text=)
      pour ouvrir la page directement à la date de l'événement.
    • Chaque carte contient un bloc image (.im, caché par défaut). Seul
-     alt-style.css l'affiche.
+     alt-style.css l'affiche. L'image est choisie par bestImage() : on écarte
+     les drapeaux, cartes, logos et blasons, et on préfère la page qui parle
+     vraiment de l'événement. S'il n'y a pas de bonne image, la carte n'en a pas.
 
    POUR MODIFIER LE JEU
    --------------------
    • Nombre de cartes, difficulté, délais  → CONFIG (juste en dessous)
    • Mots qui excluent un événement         → RECURRING_KEYWORDS
    • Mots qui rendent un événement flou     → VAGUE_NOUNS
+   • Images à éviter / pages à déprioriser  → BAD_IMAGE, PLACE_DESC, EVENT_DESC
    • Apparence                              → style.css / alt-style.css
    ================================================================ */
 
@@ -91,7 +94,8 @@
     MIN_WORDS: 6,               // Un événement plus court est jugé trop flou
     THRESHOLDS: { easy: 30000, normal: 10000, hard: 0 }, // Vues sur 30 jours
     REORDER_DELAY: 1100,        // ms avant de remettre les cartes dans le bon ordre
-    EDGE_SCROLL: 70             // Zone de défilement auto en bord d’écran (px)
+    EDGE_SCROLL: 70,            // Zone de défilement auto en bord d’écran (px)
+    IMAGE_WIDTH: 500            // Largeur demandée pour les images (px) : plus net que 320
   };
 
   // Transition appliquée aux cartes par le script (position + effets visuels).
@@ -121,6 +125,17 @@
 
   // Noms génériques qui ne veulent rien dire seuls (« la guerre », « le traité »...)
   const VAGUE_NOUNS = 'guerre|bataille|conflit|révolution|traité|crise|rébellion|insurrection|offensive|campagne|invasion|coup d[\'’]état|attaque|accord|pacte';
+
+  // Images à ne jamais utiliser : drapeaux, blasons, cartes, logos, icônes, SVG.
+  // (on teste l'adresse de l'image, ex. « …/Flag_of_France.svg/320px-… »)
+  const BAD_IMAGE = /flag|drapeau|blason|coat[_ -]of[_ -]arms|armoiries|(?:^|[\/_.-])logo|locator|location|carte|map[_.-]|seal|sceau|emblem|symbol|icon|pictogram|\.svg/i;
+
+  // Pages dont la description commence par un de ces mots = un lieu (pays, ville...) :
+  // leur image est rarement parlante, on les classe après les autres.
+  const PLACE_DESC = /^(pays|ville|commune|état|région|département|province|capitale|île|continent|fleuve|océan|mer|territoire|royaume|empire)\b/i;
+
+  // Descriptions qui parlent d'un événement : bon signe pour l'image.
+  const EVENT_DESC = /bataille|guerre|accident|attentat|catastrophe|traité|naufrage|éruption|séisme|tremblement|explosion|mission|vol |lancement|incendie|manifestation/i;
 
   // Si l'utilisateur a demandé moins d'animations dans son système,
   // on évite le défilement animé.
@@ -457,6 +472,38 @@
     return best;
   }
 
+  // Quelle image mettre sur la carte ?
+  // • On écarte les drapeaux, cartes, logos, blasons, icônes et SVG (BAD_IMAGE).
+  // • Parmi le reste, on note chaque page liée : le titre ou le résumé contient
+  //   l'année (+), la description parle d'un événement (+), la page est un
+  //   lieu comme un pays ou une ville (−).
+  // • Si aucune image n'est correcte, on renvoie null : mieux vaut pas d'image
+  //   qu'un drapeau.
+  // L'adresse est ensuite convertie en version plus large (IMAGE_WIDTH) pour être
+  // moins floue (seulement pour les miniatures Wikimedia, qui ont « /thumb/ »).
+  function bestImage(pages, year) {
+    const y = String(Math.abs(year));
+    let best = null;
+    let bestScore = -Infinity;
+    for (const p of pages) {
+      const src = p && p.thumbnail && p.thumbnail.source;
+      if (!src) continue;
+      let decoded = src;
+      try { decoded = decodeURIComponent(src); } catch (e) { /* ignoré */ }
+      if (BAD_IMAGE.test(decoded)) continue;
+      const desc = p.description || '';
+      const score = (p.title && p.title.includes(y) ? 4 : 0)
+        + (((p.extract || '') + ' ' + desc).includes(y) ? 2 : 0)
+        + (EVENT_DESC.test(desc) ? 1 : 0)
+        - (PLACE_DESC.test(desc) ? 3 : 0);
+      if (score > bestScore) { best = src; bestScore = score; }
+    }
+    if (best && best.includes('/thumb/')) {
+      best = best.replace(/\/\d+px-/, `/${CONFIG.IMAGE_WIDTH}px-`);
+    }
+    return best;
+  }
+
   // On ne garde que l’essentiel de chaque événement (léger à mettre en cache)
   // Renvoie null si l'événement est incomplet.
   function normalizeEvent(e) {
@@ -467,15 +514,13 @@
     // Les premières pages liées (sans doublon) : servent à estimer la popularité
     const titles = [...new Set(pages.map((x) => x && x.title).filter(Boolean)
       .map((t) => t.replace(/_/g, ' ')))].slice(0, CONFIG.PAGES_PER_EVENT);
-    // Image : celle de la page choisie, sinon la première page liée qui en a une
-    const withThumb = pages.find((x) => x && x.thumbnail && x.thumbnail.source);
     return {
       text: e.text,                                  // la phrase affichée sur la carte
       year: e.year,                                  // l'année (cachée jusqu'à la validation)
       title: p.title.replace(/_/g, ' '),             // titre de la page Wikipédia choisie
       titles,                                        // titres des premières pages liées
       url: (p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page) || null,
-      img: (p.thumbnail && p.thumbnail.source) || (withThumb ? withThumb.thumbnail.source : null)
+      img: bestImage(pages, e.year)                  // meilleure image (ou null)
     };
   }
 
@@ -492,7 +537,7 @@
 
     if (eventsCache.has(key)) return withDate(eventsCache.get(key));
 
-    const ssKey = `wt:ev2:${key}`; // « ev2 » : les événements en cache contiennent maintenant l'image
+    const ssKey = `wt:ev3:${key}`; // « ev3 » : nouveau choix d'image (on oublie les anciens caches)
     try {
       const raw = sessionStorage.getItem(ssKey);
       if (raw) {
