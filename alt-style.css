@@ -128,20 +128,37 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .grip { display: none; }
 }
 
-/* ── Téléphone : cartes en lignes, image à gauche ───────── */
+/* ── Téléphone : image en fond de toute la carte (transparente) ── */
 @media (max-width: 760px) {
   .app { padding: 0 .9rem .9rem; }
-  .brand, .ask h1 { font-size: 1.4rem; }
-  .top__right { width: 100%; justify-content: space-between; }
+
+  /* En-tête : ligne 1 = titre + boutons ronds, ligne 2 = stats + difficulté */
+  .top { row-gap: 0; column-gap: .6rem; }
+  .top__right { display: contents; }
+  .brand { order: 1; flex: 1; font-size: 1.4rem; }
+  .icon-btn { order: 2; }
+  .top::after { content: ''; order: 3; flex-basis: 100%; height: 0; }
+  .stats { order: 4; flex: 1; justify-content: space-between; margin-top: .6rem; }
+  .mode { order: 5; margin-top: .6rem; }
+
+  .ask h1 { font-size: 1.4rem; }
   .ask::after { display: none; }
 
-  .card { height: auto; flex-direction: row; align-items: center; gap: .6rem; padding: .6rem .8rem; }
-  .im { width: 4.4rem; height: 4.4rem; flex: none; margin: 0; border-radius: .4rem; }
-  .grip { position: static; order: -1; width: 1.3rem; height: 2.4rem; flex: none; border-radius: 0;
+  /* Carte : poignée | texte, l'année passe dessous (seulement après validation) */
+  .card { height: auto; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: .6rem; row-gap: .3rem; padding: .8rem .9rem; overflow: hidden; }
+
+  /* L'image devient le fond de la carte, en transparence */
+  .im { position: absolute; inset: 0; width: auto; height: auto; margin: 0; border-radius: 0; opacity: .3; z-index: 0; pointer-events: none; }
+  .im::after { background-position: right center; }
+  .card.correct .im, .card.wrong .im { opacity: .18; }
+
+  .grip { position: relative; z-index: 1; grid-column: 1; grid-row: 1; width: 1.2rem; height: 2.2rem; border-radius: 0;
     background: radial-gradient(circle, var(--grip-dot) 1.5px, transparent 1.7px) center / 6px 6px; }
-  .content { align-self: center; }
-  .title { font-size: .92rem; }
-  .year { font-size: 1.15rem; min-height: 0; min-width: 3.6rem; text-align: right; white-space: normal; }
+  #board.solved .grip { display: none; }
+  .content { position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
+  .title { font-size: .95rem; }
+  .year { position: relative; z-index: 1; grid-column: 2; grid-row: 2; display: none; text-align: right; min-height: 0; min-width: 0; font-size: 1.15rem; white-space: nowrap; }
+  .card.correct .year, .card.wrong .year { display: block; }
 
   .foot { display: none; }
 }
