@@ -16,8 +16,10 @@
    2. ÉTAT            Les variables qui décrivent « où en est le jeu »
                       (ordre des cartes, partie finie ?, drag en cours ?).
    3. DOM             Raccourcis vers les éléments de index.html.
-   4. STOCKAGE        Sauvegarde locale (statistiques, thème, difficulté).
+   4. STOCKAGE        Sauvegarde locale (statistiques, thème, style, difficulté).
    5. THÈME           Bouton clair / sombre.
+   5b. STYLE          Bouton qui bascule entre style.css (principal) et
+                      alt-style.css (alternatif).
    6. UTILITAIRES     Petites fonctions réutilisables (mélanger, nettoyer
                       un texte, filtrer les événements, lien vers la date
                       dans la page Wikipédia...).
@@ -38,10 +40,14 @@
    IDÉES CLÉS À CONNAÎTRE
    ----------------------
    • Les cartes sont en position:absolute. C'est le JavaScript qui
-     calcule leur position verticale (layout) : c'est ce qui permet de
+     calcule leur position (layout) : c'est ce qui permet de
      les animer et de les échanger pendant un glissement. Comme les
      cartes n'ont pas toutes la même hauteur, on mesure chaque carte
      (offsetHeight) avant de la placer.
+   • Style alternatif sur ordinateur : les cartes sont côte à côte, toutes de
+     même taille. layout() et le drag & drop travaillent alors sur l'axe
+     horizontal (translateX) au lieu de l'axe vertical (translateY).
+     Sur téléphone, le style alternatif reste vertical.
    • La variable `order` est la source de vérité : c'est le tableau des
      cartes dans l'ordre affiché. Déplacer une carte = modifier `order`
      puis appeler layout() pour que l'écran suive.
@@ -52,13 +58,15 @@
    • Abandonner une partie (« Nouvelle partie » sans valider) casse la série.
    • Les liens Wikipédia utilisent un « fragment de texte » (#:~:text=)
      pour ouvrir la page directement à la date de l'événement.
+   • Chaque carte contient un bloc image (.im, caché par défaut). Seul
+     alt-style.css l'affiche.
 
    POUR MODIFIER LE JEU
    --------------------
    • Nombre de cartes, difficulté, délais  → CONFIG (juste en dessous)
    • Mots qui excluent un événement         → RECURRING_KEYWORDS
    • Mots qui rendent un événement flou     → VAGUE_NOUNS
-   • Apparence                              → style.css
+   • Apparence                              → style.css / alt-style.css
    ================================================================ */
 
 (() => {
@@ -121,7 +129,7 @@
   // ============================================================
   // 2. ÉTAT : ce qui change pendant que le jeu tourne
   // ============================================================
-  let order = [];            // [{ id, text, year, url }] dans l’ordre affiché (SOURCE DE VÉRITÉ)
+  let order = [];            // [{ id, text, year, url, img }] dans l’ordre affiché (SOURCE DE VÉRITÉ)
   let solved = false;        // true une fois « Valider » cliqué (la partie est finie)
   let loading = false;       // true pendant le chargement d'une partie
   let cardEls = {};          // id -> élément HTML de la carte
@@ -140,6 +148,9 @@
   const $ = (id) => document.getElementById(id);   // petit raccourci : $('board')
   const root = document.documentElement;           // la balise <html>
   const themeToggle = $('themeToggle');            // bouton thème clair/sombre
+  const styleToggle = $('styleToggle');            // bouton style principal/alternatif
+  const mainCss = $('mainCss');                    // <link> de style.css
+  const altCss = $('altCss');                      // <link> de alt-style.css
   const statusEl = $('status');                    // texte d'état dans la barre du bas
   const boardEl = $('board');                      // la zone qui contient les cartes
   const railEl = $('rail');                        // la ligne verticale à gauche
@@ -221,6 +232,55 @@
     renderThemeButton();
   });
   renderThemeButton();
+
+  // ============================================================
+  // 5b. STYLE : principal (style.css) ou alternatif (alt-style.css)
+  // ============================================================
+  // Un seul des deux <link> est actif à la fois. Le style initial est appliqué
+  // par le petit script du <head> (clé « style » : « alt » ou « default »).
+  const STYLE_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+
+  // Mise en page horizontale = style alternatif + écran assez large
+  const wideMq = window.matchMedia('(min-width: 761px)');
+  const isHorizontal = () => root.dataset.style === 'alt' && wideMq.matches;
+
+  function renderStyleButton() {
+    const alt = root.dataset.style === 'alt';
+    const label = alt ? 'Revenir au style principal' : 'Passer au style alternatif';
+    styleToggle.innerHTML = STYLE_ICON;
+    styleToggle.setAttribute('aria-label', label);
+    styleToggle.setAttribute('aria-pressed', String(alt));
+    styleToggle.title = label;
+  }
+
+  // Quand le style (ou la largeur d'écran) change, l'axe de mise en page change :
+  // on efface les positions précédentes puis on recalcule tout.
+  function relayoutAll() {
+    if (!order.length) return;
+    Object.values(cardEls).forEach((el) => {
+      el.style.transition = 'none';
+      el.style.transform = '';
+      el.style.width = '';
+    });
+    // Le CSS vient de changer : on attend deux images avant de mesurer
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (dragState) return;
+      layout(null);
+      Object.values(cardEls).forEach((el) => { el.style.transition = ''; });
+    }));
+  }
+
+  styleToggle.addEventListener('click', () => {
+    const alt = root.dataset.style !== 'alt';
+    root.dataset.style = alt ? 'alt' : 'default';
+    mainCss.disabled = alt;
+    altCss.disabled = !alt;
+    store.set('style', alt ? 'alt' : 'default');
+    renderStyleButton();
+    relayoutAll();
+  });
+  wideMq.addEventListener('change', relayoutAll);
+  renderStyleButton();
 
   // ============================================================
   // 6. UTILITAIRES : petites fonctions réutilisables
@@ -407,12 +467,15 @@
     // Les premières pages liées (sans doublon) : servent à estimer la popularité
     const titles = [...new Set(pages.map((x) => x && x.title).filter(Boolean)
       .map((t) => t.replace(/_/g, ' ')))].slice(0, CONFIG.PAGES_PER_EVENT);
+    // Image : celle de la page choisie, sinon la première page liée qui en a une
+    const withThumb = pages.find((x) => x && x.thumbnail && x.thumbnail.source);
     return {
       text: e.text,                                  // la phrase affichée sur la carte
       year: e.year,                                  // l'année (cachée jusqu'à la validation)
       title: p.title.replace(/_/g, ' '),             // titre de la page Wikipédia choisie
       titles,                                        // titres des premières pages liées
-      url: (p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page) || null
+      url: (p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page) || null,
+      img: (p.thumbnail && p.thumbnail.source) || (withThumb ? withThumb.thumbnail.source : null)
     };
   }
 
@@ -429,7 +492,7 @@
 
     if (eventsCache.has(key)) return withDate(eventsCache.get(key));
 
-    const ssKey = `wt:ev:${key}`;
+    const ssKey = `wt:ev2:${key}`; // « ev2 » : les événements en cache contiennent maintenant l'image
     try {
       const raw = sessionStorage.getItem(ssKey);
       if (raw) {
@@ -562,13 +625,21 @@
   // ============================================================
   // 8. MISE EN PAGE : positionner les cartes
   // ============================================================
-  // Les cartes sont en position:absolute dans le plateau. Chacune est
-  // décalée verticalement avec translateY(y). On empile donc les cartes
-  // une par une : y = somme des hauteurs précédentes + espaces.
+  // Les cartes sont en position:absolute dans le plateau.
+  // • Mise en page verticale (par défaut) : chaque carte est décalée avec
+  //   translateY(y). On empile les cartes une par une :
+  //   y = somme des hauteurs précédentes + espaces.
+  // • Mise en page horizontale (style alternatif, écran large) : les cartes ont
+  //   toutes la même largeur et sont décalées avec translateX(x).
   //
   // `excludeId` : carte à ne pas repositionner (celle qu'on est en train
   // de glisser, qui suit déjà le pointeur).
   function layout(excludeId) {
+    if (isHorizontal()) { layoutHorizontal(excludeId); return; }
+
+    // Retour en vertical : les largeurs fixées par la mise en page horizontale sont effacées
+    order.forEach((item) => { if (cardEls[item.id]) cardEls[item.id].style.width = ''; });
+
     // Lectures groupées, puis écritures : pas de recalcul de mise en page en boucle
     const heights = order.map((item) => (cardEls[item.id] ? cardEls[item.id].offsetHeight : 0));
 
@@ -592,6 +663,31 @@
     boardEl.style.height = total + 'px';
     railEl.style.height = total + 'px';
     updateRail(centers);
+  }
+
+  // Version horizontale : n cartes de même largeur, côte à côte
+  function layoutHorizontal(excludeId) {
+    const n = order.length;
+    if (!n) return;
+    const w = (boardEl.clientWidth - CONFIG.GAP * (n - 1)) / n;
+    const step = w + CONFIG.GAP;
+
+    order.forEach((item, i) => {
+      const el = cardEls[item.id];
+      if (!el) return;
+      el.style.width = w + 'px';
+      if (item.id !== excludeId) {
+        el.style.transition = CARD_TRANSITION;
+        el.style.transform = `translateX(${i * step}px)`;
+      }
+      el.setAttribute('aria-posinset', i + 1);
+    });
+
+    // Toutes les cartes ont la même hauteur (fixée par le CSS)
+    const first = cardEls[order[0].id];
+    boardEl.style.height = (first ? first.offsetHeight : 0) + 'px';
+    railEl.style.height = '0px';
+    updateRail([]); // pas de rail en horizontal
   }
 
   // Crée le rail : une ligne verticale et un point par carte
@@ -634,7 +730,7 @@
 
   // Crée les cartes HTML à partir du tableau `order`.
   // Structure d'une carte :
-  //   [ poignée ]  [ texte de l'événement ]  [ année (cachée au départ) ]
+  //   [ image (cachée sauf style alt) ] [ poignée ] [ texte de l'événement ] [ année (cachée au départ) ]
   function render() {
     boardEl.innerHTML = '';
     cardEls = {};
@@ -652,7 +748,16 @@
       card.setAttribute('aria-setsize', order.length);
       card.style.transition = 'none'; // Pas d’animation au premier rendu
 
-      // La poignée (les petits points à gauche) : c'est par là qu'on attrape la carte au doigt
+      // L'image de la page Wikipédia. Masquée (attribut hidden) : seul alt-style.css
+      // l'affiche. L'URL passe par une variable CSS (--img) pour pouvoir servir
+      // deux fois : nette au premier plan, floue en fond.
+      const im = document.createElement('div');
+      im.className = 'im';
+      im.hidden = true;
+      im.setAttribute('aria-hidden', 'true');
+      if (item.img) im.style.setProperty('--img', `url("${item.img.replace(/"/g, '%22')}")`);
+
+      // La poignée (les petits points) : c'est par là qu'on attrape la carte au doigt
       const grip = document.createElement('div');
       grip.className = 'grip';
       grip.setAttribute('aria-hidden', 'true');
@@ -683,7 +788,7 @@
       year.className = 'year';
       year.textContent = formatYear(item.year);
 
-      card.append(grip, content, year);
+      card.append(im, grip, content, year);
       cardEls[item.id] = card;
       frag.appendChild(card);
     });
@@ -718,6 +823,7 @@
   //   pointermove  → on mémorise juste la position du pointeur (onPointerMove)
   //   dragLoop     → à chaque image (~60 fois/s) : la carte suit le pointeur,
   //                  et si elle passe au-dessus d'une autre, on échange l'ordre
+  //                  (dragLoopX pour la mise en page horizontale)
   //   pointerup    → on « lâche » la carte, elle se range (onPointerEnd)
 
   // Annonce la position pour les lecteurs d'écran (et dans la barre d'état)
@@ -726,9 +832,37 @@
     setStatus(`Carte en position ${pos} sur ${order.length}`, 'ready');
   }
 
+  // Boucle de glissement en mise en page horizontale (style alternatif, écran large)
+  function dragLoopX() {
+    const { card, clientX, offsetX } = dragState;
+
+    // 1) La carte suit le pointeur, bornée à l'intérieur du plateau
+    const boardRect = boardEl.getBoundingClientRect();
+    const step = card.offsetWidth + CONFIG.GAP;
+    const maxT = (order.length - 1) * step;
+    const t = Math.max(0, Math.min(maxT, clientX - boardRect.left - offsetX));
+    card.style.transform = `translateX(${t}px)`;
+
+    // 2) Toutes les cartes ont la même largeur : l'emplacement cible se déduit
+    //    directement de la position (on arrondit au plus proche).
+    const candidate = Math.max(0, Math.min(order.length - 1, Math.round(t / step)));
+
+    // 3) Si la position cible a changé, on met à jour `order` et on
+    //    repositionne les autres cartes
+    const current = order.findIndex((o) => o.id === dragState.id);
+    if (candidate !== current) {
+      const [moved] = order.splice(current, 1);
+      order.splice(candidate, 0, moved);
+      layout(dragState.id);
+    }
+
+    rafId = requestAnimationFrame(dragLoop);
+  }
+
   // Boucle exécutée à chaque image pendant un glissement
   function dragLoop() {
     if (!dragState) return;
+    if (isHorizontal()) { dragLoopX(); return; }
     const { card, clientY, offsetY } = dragState;
 
     // Défilement automatique près des bords de l’écran
@@ -786,19 +920,25 @@
     card.classList.add('dragging');
     card.style.transition = 'none'; // pas d'animation : la carte colle au pointeur
 
+    const rect = card.getBoundingClientRect();
     dragState = {
       card,
       id: card.dataset.id,
       pointerId: e.pointerId,
+      clientX: e.clientX,
       clientY: e.clientY,
-      offsetY: e.clientY - card.getBoundingClientRect().top // où on a attrapé la carte
+      offsetX: e.clientX - rect.left, // où on a attrapé la carte (horizontal)
+      offsetY: e.clientY - rect.top   // où on a attrapé la carte (vertical)
     };
     rafId = requestAnimationFrame(dragLoop);
   }
 
   // Pendant le glissement : on retient seulement la position (le travail est dans dragLoop)
   function onPointerMove(e) {
-    if (dragState && e.pointerId === dragState.pointerId) dragState.clientY = e.clientY;
+    if (dragState && e.pointerId === dragState.pointerId) {
+      dragState.clientX = e.clientX;
+      dragState.clientY = e.clientY;
+    }
   }
 
   // Fin du glissement (relâché ou interrompu) : la carte se range à sa place
@@ -831,20 +971,22 @@
   boardEl.addEventListener('pointerup', onPointerEnd);
   boardEl.addEventListener('pointercancel', onPointerEnd);
 
-  // --- Clavier : flèches haut / bas sur une carte ---
+  // --- Clavier : flèches sur une carte ---
   // (accessibilité : on peut jouer sans souris ni écran tactile)
+  // Haut / gauche = vers le plus ancien, bas / droite = vers le plus récent.
   boardEl.addEventListener('keydown', (e) => {
     if (solved || loading || dragState) return;
     const card = e.target.closest('.card');
     if (!card || e.target !== card) return;
 
-    const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    const dir = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1
+      : (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : 0;
     if (!dir) return;
     e.preventDefault(); // empêche la page de défiler avec les flèches
 
     const from = order.findIndex((o) => o.id === card.dataset.id);
     const to = from + dir;
-    if (to < 0 || to >= order.length) return; // déjà en haut / en bas
+    if (to < 0 || to >= order.length) return; // déjà au début / à la fin
 
     const [moved] = order.splice(from, 1);
     order.splice(to, 0, moved);
@@ -990,7 +1132,8 @@
       id: `c${i}`,              // identifiant interne de la carte (c0, c1...)
       text: cleanText(e.text),
       year: e.year,
-      url: deepLink(e.url, e)   // page de l'événement, ouverte au bon passage
+      url: deepLink(e.url, e),  // page de l'événement, ouverte au bon passage
+      img: e.img || null        // image de la page Wikipédia (affichée en style alternatif)
     }));
     do { items = shuffle(items); } while (isSorted(items)); // jamais déjà dans le bon ordre
     order = items;
