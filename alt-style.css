@@ -146,8 +146,8 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .ask h1 { font-size: 1.4rem; }
   .ask::after { display: none; }
 
-  /* Carte : poignée | texte, l'année passe dessous (seulement après validation) */
-  .card { height: auto; display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: .6rem; row-gap: .3rem; padding: .8rem .9rem; overflow: hidden; }
+  /* Carte : poignée | texte | année (à droite, invisible jusqu'à la validation) */
+  .card { height: auto; display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: .6rem; padding: .8rem .9rem; overflow: hidden; }
 
   /* Pas d'image sur téléphone */
   .im, .im[hidden] { display: none !important; }
@@ -158,8 +158,8 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   #board.solved .grip { display: none; }
   .content { position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
   .title { font-size: .95rem; }
-  .year { position: relative; z-index: 1; grid-column: 2; grid-row: 2; display: none; text-align: right; min-height: 0; min-width: 0; font-size: 1.15rem; white-space: nowrap; }
-  .card.correct .year, .card.wrong .year { display: block; }
+  .year { position: relative; z-index: 1; grid-column: 3; grid-row: 1; text-align: right; min-height: 0; min-width: 0; font-size: 1.15rem; white-space: nowrap; transform: translateX(-6px); }
+  .card.correct .year, .card.wrong .year { transform: none; }
 
   .foot { display: none; }
 }
