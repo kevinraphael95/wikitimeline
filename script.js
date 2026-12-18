@@ -61,14 +61,14 @@
    • Chaque carte contient un bloc image (.im, caché par défaut). Seul
      alt-style.css l'affiche. L'image est choisie par bestImage() : on écarte
      les drapeaux, cartes, logos et blasons, et on préfère la page qui parle
-     vraiment de l'événement. S'il n'y a pas de bonne image, la carte n'en a pas.
+     vraiment de l'événement. Cartes et SVG seulement en dernier recours ; s'il manque une image, fillMissingImages() la cherche ; sinon fond par défaut (.noimg).
 
    POUR MODIFIER LE JEU
    --------------------
    • Nombre de cartes, difficulté, délais  → CONFIG (juste en dessous)
    • Mots qui excluent un événement         → RECURRING_KEYWORDS
    • Mots qui rendent un événement flou     → VAGUE_NOUNS
-   • Images à éviter / pages à déprioriser  → BAD_IMAGE, PLACE_DESC, EVENT_DESC
+   • Images à éviter / pages à déprioriser  → BAD_IMAGE, WEAK_IMAGE, PLACE_DESC, EVENT_DESC
    • Apparence                              → style.css / alt-style.css
    ================================================================ */
 
@@ -126,9 +126,12 @@
   // Noms génériques qui ne veulent rien dire seuls (« la guerre », « le traité »...)
   const VAGUE_NOUNS = 'guerre|bataille|conflit|révolution|traité|crise|rébellion|insurrection|offensive|campagne|invasion|coup d[\'’]état|attaque|accord|pacte';
 
-  // Images à ne jamais utiliser : drapeaux, blasons, cartes, logos, icônes, SVG.
+  // Images à ne JAMAIS utiliser : drapeaux, blasons, logos, icônes.
   // (on teste l'adresse de l'image, ex. « …/Flag_of_France.svg/320px-… »)
-  const BAD_IMAGE = /flag|drapeau|blason|coat[_ -]of[_ -]arms|armoiries|(?:^|[\/_.-])logo|locator|location|carte|map[_.-]|seal|sceau|emblem|symbol|icon|pictogram|\.svg/i;
+  const BAD_IMAGE = /(?:^|[^a-z0-9])(?:flags?|drapeaux?|blasons?|coat[_ -]of[_ -]arms|armoiries|logos?|seals?|sceaux?|emblems?|emblème|symbols?|icons?|pictograms?)(?![a-z])/i;
+
+  // Images « moyennes » (cartes, SVG) : acceptées seulement s'il n'y a rien de mieux.
+  const WEAK_IMAGE = /(?:^|[^a-z0-9])(?:cartes?|maps?|locator|location)(?![a-z])|\.svg/i;
 
   // Pages dont la description commence par un de ces mots = un lieu (pays, ville...) :
   // leur image est rarement parlante, on les classe après les autres.
@@ -483,8 +486,10 @@
   // moins floue (seulement pour les miniatures Wikimedia, qui ont « /thumb/ »).
   function bestImage(pages, year) {
     const y = String(Math.abs(year));
-    let best = null;
+    let best = null;      // meilleure vraie image
     let bestScore = -Infinity;
+    let weak = null;      // meilleure carte / SVG (dernier recours)
+    let weakScore = -Infinity;
     for (const p of pages) {
       const src = p && p.thumbnail && p.thumbnail.source;
       if (!src) continue;
@@ -496,12 +501,58 @@
         + (((p.extract || '') + ' ' + desc).includes(y) ? 2 : 0)
         + (EVENT_DESC.test(desc) ? 1 : 0)
         - (PLACE_DESC.test(desc) ? 3 : 0);
-      if (score > bestScore) { best = src; bestScore = score; }
+      if (WEAK_IMAGE.test(decoded)) {
+        if (score > weakScore) { weak = src; weakScore = score; }
+      } else if (score > bestScore) {
+        best = src; bestScore = score;
+      }
     }
-    if (best && best.includes('/thumb/')) {
-      best = best.replace(/\/\d+px-/, `/${CONFIG.IMAGE_WIDTH}px-`);
-    }
-    return best;
+    return enlargeImage(best || weak);
+  }
+
+  // Version plus large d'une miniature Wikimedia (seulement si l'adresse a « /thumb/ »)
+  function enlargeImage(src) {
+    return src && src.includes('/thumb/')
+      ? src.replace(/\/\d+px-/, `/${CONFIG.IMAGE_WIDTH}px-`)
+      : src;
+  }
+
+  // Dernier filet de sécurité : pour les événements encore sans image, on demande
+  // à Wikipédia l'image principale de leurs pages liées (une seule requête).
+  // Même tri : drapeaux/logos refusés, cartes/SVG en dernier recours.
+  async function fillMissingImages(list) {
+    const missing = list.filter((e) => !e.img);
+    if (!missing.length) return;
+    const titles = [...new Set(missing.flatMap(titlesOf))];
+    const url = 'https://fr.wikipedia.org/w/api.php?action=query&prop=pageimages&piprop=thumbnail'
+      + '&pithumbsize=' + CONFIG.IMAGE_WIDTH
+      + '&format=json&origin=*&redirects=1&titles=' + encodeURIComponent(titles.join('|'));
+    const data = await fetchJson(url);
+    if (!data || !data.query) return; // pas grave : les cartes auront le fond par défaut
+    const q = data.query;
+    const alias = {};
+    (q.normalized || []).forEach((n) => { alias[n.from] = n.to; });
+    (q.redirects || []).forEach((r) => { alias[r.from] = r.to; });
+    const thumbs = {};
+    Object.values(q.pages || {}).forEach((p) => {
+      if (p.thumbnail && p.thumbnail.source) thumbs[p.title] = p.thumbnail.source;
+    });
+    missing.forEach((e) => {
+      let strong = null;
+      let weak = null;
+      for (const t of titlesOf(e)) {
+        let x = t;
+        for (let i = 0; i < 3 && alias[x]; i++) x = alias[x]; // suit les redirections
+        const src = thumbs[x];
+        if (!src) continue;
+        let decoded = src;
+        try { decoded = decodeURIComponent(src); } catch (err) { /* ignoré */ }
+        if (BAD_IMAGE.test(decoded)) continue;
+        if (WEAK_IMAGE.test(decoded)) weak = weak || src;
+        else strong = strong || src;
+      }
+      e.img = strong || weak || null;
+    });
   }
 
   // On ne garde que l’essentiel de chaque événement (léger à mettre en cache)
@@ -654,7 +705,10 @@
       }
 
       const picked = pickSpread(usable, CONFIG.CARDS, minGap);
-      if (picked.length === CONFIG.CARDS) return picked;
+      if (picked.length === CONFIG.CARDS) {
+        await fillMissingImages(picked); // images manquantes : on les cherche
+        return picked;
+      }
       if (!last) report('Recherche d’une autre date…');
     }
     return null;
@@ -801,6 +855,7 @@
       im.hidden = true;
       im.setAttribute('aria-hidden', 'true');
       if (item.img) im.style.setProperty('--img', `url("${item.img.replace(/"/g, '%22')}")`);
+      else im.classList.add('noimg'); // pas d'image : alt-style.css affiche un fond par défaut
 
       // La poignée (les petits points) : c'est par là qu'on attrape la carte au doigt
       const grip = document.createElement('div');
