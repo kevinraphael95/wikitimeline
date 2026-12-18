@@ -19,7 +19,8 @@
    4. STOCKAGE        Sauvegarde locale (statistiques, thème, difficulté).
    5. THÈME           Bouton clair / sombre.
    6. UTILITAIRES     Petites fonctions réutilisables (mélanger, nettoyer
-                      un texte, filtrer les événements...).
+                      un texte, filtrer les événements, lien vers la date
+                      dans la page Wikipédia...).
    7. DONNÉES         Appels à l'API de Wikipédia + filtre de popularité
                       + construction d'une partie (buildGame).
    8. MISE EN PAGE    Positionnement des cartes (layout) et du rail
@@ -49,6 +50,8 @@
    • Rien n'est jamais bloquant : en cas d'échec réseau, on réessaie ou
      on assouplit les filtres plutôt que de planter.
    • Abandonner une partie (« Nouvelle partie » sans valider) casse la série.
+   • Les liens Wikipédia utilisent un « fragment de texte » (#:~:text=)
+     pour ouvrir la page directement à la date de l'événement.
 
    POUR MODIFIER LE JEU
    --------------------
@@ -94,6 +97,11 @@
 
   // Nombre de jours par mois (février = 29 pour inclure le 29 février)
   const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  // Noms des mois (pour chercher la date « 28 septembre 2023 » dans la page)
+  const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet',
+                     'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
 
   // Événements « récurrents » à exclure : trop ambigus
   // (ex. « Élection présidentielle » existe pour plein d'années)
@@ -264,6 +272,32 @@
   // Identifiant unique d'un événement (sert à ne pas le rejouer)
   const eventKey = (e) => `${e.year}|${e.title}`;
 
+  // Encode un texte pour un fragment de texte (#:~:text=...).
+  // encodeURIComponent gère déjà « , » et « & » ; il faut ajouter « - ».
+  const encodeFragment = (s) => encodeURIComponent(s).replace(/-/g, '%2D');
+
+  // Lien vers la page de l'événement (celle sur laquelle on clique), ouverte à
+  // l'endroit qui en parle. Le navigateur essaie dans l'ordre, jusqu'à trouver :
+  //   1) la date exacte (« 28 septembre 2023 »)  2) la phrase entière
+  //   3) son début  4) sa fin
+  // Pas de recherche de l'année seule : elle tombe souvent sur un autre passage
+  // (ex. l'infobox). Si rien n'est trouvé, la page s'ouvre simplement en haut.
+  function deepLink(url, e) {
+    if (!url) return url;
+    const parts = [];
+    if (e.mm && e.year > 0) {
+      const day = Number(e.dd) === 1 ? '1er' : String(Number(e.dd));
+      parts.push(`${day} ${MONTHS_FR[Number(e.mm) - 1]} ${e.year}`);
+    }
+    const words = cleanText(e.text).replace(/[.!?]+$/, '').split(/\s+/);
+    parts.push(words.join(' '));                           // phrase entière
+    if (words.length > 6) {
+      parts.push(words.slice(0, 5).join(' '));             // début
+      parts.push(words.slice(-5).join(' '));               // fin
+    }
+    return url + '#:~:' + parts.map((p) => 'text=' + encodeFragment(p)).join('&');
+  }
+
   // L'événement contient-il un mot de la liste « récurrent » ?
   function isRecurringEvent(text) {
     const t = (text || '').toLowerCase();
@@ -350,19 +384,38 @@
     }
   }
 
+  // Quelle page liée représente le mieux l'événement ?
+  // Une phrase contient souvent plusieurs liens (« Pays-Bas », « Rotterdam »,
+  // « fusillade »...) et le premier est souvent le plus général. On préfère la page
+  // dont le titre contient l'année de l'événement, puis celle dont le résumé la
+  // contient. Si aucune ne se distingue, on garde la première.
+  function bestPage(pages, year) {
+    const y = String(Math.abs(year));
+    let best = pages[0];
+    let bestScore = 0;
+    for (const p of pages) {
+      if (!p || !p.title) continue;
+      const score = (p.title.includes(y) ? 3 : 0)
+        + (((p.extract || '') + ' ' + (p.description || '')).includes(y) ? 2 : 0);
+      if (score > bestScore) { best = p; bestScore = score; }
+    }
+    return best;
+  }
+
   // On ne garde que l’essentiel de chaque événement (léger à mettre en cache)
   // Renvoie null si l'événement est incomplet.
   function normalizeEvent(e) {
     const pages = (e && e.pages) || [];
-    const p = pages[0];
-    if (!p || !p.title || !Number.isFinite(e.year) || !e.text) return null;
+    if (!pages[0] || !Number.isFinite(e.year) || !e.text) return null;
+    const p = bestPage(pages, e.year); // la page la plus précise, pas forcément la première
+    if (!p || !p.title) return null;
     // Les premières pages liées (sans doublon) : servent à estimer la popularité
     const titles = [...new Set(pages.map((x) => x && x.title).filter(Boolean)
       .map((t) => t.replace(/_/g, ' ')))].slice(0, CONFIG.PAGES_PER_EVENT);
     return {
       text: e.text,                                  // la phrase affichée sur la carte
       year: e.year,                                  // l'année (cachée jusqu'à la validation)
-      title: p.title.replace(/_/g, ' '),             // titre de la page Wikipédia liée
+      title: p.title.replace(/_/g, ' '),             // titre de la page Wikipédia choisie
       titles,                                        // titres des premières pages liées
       url: (p.content_urls && p.content_urls.desktop && p.content_urls.desktop.page) || null
     };
@@ -372,10 +425,14 @@
   // Redemander la même date est donc instantané.
   const eventsCache = new Map();
 
-  // Récupère tous les événements d'un jour donné (ex. « 14/07 »)
+  // Récupère tous les événements d'un jour donné (ex. « 14/07 »).
+  // Chaque événement renvoyé porte aussi `mm` et `dd` (le jour de l'éphéméride),
+  // utiles pour le lien vers la date dans la page Wikipédia.
   async function fetchEventsForDate(mm, dd) {
     const key = `${mm}-${dd}`;
-    if (eventsCache.has(key)) return eventsCache.get(key);
+    const withDate = (list) => list.map((e) => ({ ...e, mm, dd }));
+
+    if (eventsCache.has(key)) return withDate(eventsCache.get(key));
 
     const ssKey = `wt:ev:${key}`;
     try {
@@ -383,7 +440,7 @@
       if (raw) {
         const cached = JSON.parse(raw);
         eventsCache.set(key, cached);
-        return cached;
+        return withDate(cached);
       }
     } catch (e) { /* ignoré */ }
 
@@ -393,7 +450,7 @@
     const events = (data.events || []).map(normalizeEvent).filter(Boolean);
     eventsCache.set(key, events);
     try { sessionStorage.setItem(ssKey, JSON.stringify(events)); } catch (e) { /* quota */ }
-    return events;
+    return withDate(events);
   }
 
   const viewsCache = new Map(); // titre -> vues sur 30 jours
@@ -938,7 +995,7 @@
       id: `c${i}`,              // identifiant interne de la carte (c0, c1...)
       text: cleanText(e.text),
       year: e.year,
-      url: e.url
+      url: deepLink(e.url, e)   // page de l'événement, ouverte au bon passage
     }));
     do { items = shuffle(items); } while (isSorted(items)); // jamais déjà dans le bon ordre
     order = items;
