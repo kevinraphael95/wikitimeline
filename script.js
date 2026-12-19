@@ -182,7 +182,7 @@
   const modeSelect = $('modeSelect');              // menu de difficulté
 
   // ============================================================
-  // 4. STOCKAGE : une seule clé « wt » (tolérant aux navigateurs qui bloquent)
+  // 4. STOCKAGE : une seule clé « wikitimeline » (tolérant aux navigateurs qui bloquent)
   // ============================================================
   // Tout est dans localStorage['wt'] sous forme d'objet JSON :
   //   { stats: {...}, mode: 'normal', theme: 'dark', style: 'alt' }
