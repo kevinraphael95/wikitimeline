@@ -54,6 +54,8 @@
    • La variable `order` est la source de vérité : c'est le tableau des
      cartes dans l'ordre affiché. Déplacer une carte = modifier `order`
      puis appeler layout() pour que l'écran suive.
+   • VITESSE : plusieurs dates sont essayées en parallèle (CONFIG.PARALLEL), et la
+     réserve + les vues de pages sont sauvegardées dans localStorage (rechargement rapide).
    • RÉSERVE : on garde toujours CONFIG.RESERVE parties prêtes à jouer par
      difficulté (objet `reserve`). refill() les prépare une par une en
      arrière-plan, dès le démarrage et après chaque partie lancée. Ainsi
@@ -93,10 +95,13 @@
     GAP: 12,                    // Espace entre les cartes (px)
     CARDS: 5,                   // Cartes par partie
     RESERVE: 3,                 // Parties gardées prêtes à l'avance (par difficulté)
+    PARALLEL: 3,                // Dates essayées en même temps (la première qui réussit gagne)
+    RESERVE_TTL: 7 * 24 * 3600 * 1000, // ms : durée de vie de la réserve sauvegardée (7 jours)
+    VIEWS_TTL: 24 * 3600 * 1000,       // ms : durée de vie du cache des vues de pages (24 h)
     ATTEMPTS: { easy: 10, normal: 6, hard: 6 }, // Dates essayées avant d’assouplir
-    SAMPLE: 100,                // Événements analysés pour la popularité
+    SAMPLE: 60,                 // Événements analysés pour la popularité
     BATCH: 50,                  // Max de titres par requête pageviews
-    PAGES_PER_EVENT: 3,         // Pages liées prises en compte pour la popularité d'un événement
+    PAGES_PER_EVENT: 2,         // Pages liées prises en compte pour la popularité d'un événement
     FETCH_TIMEOUT: 12000,       // ms : au-delà, on abandonne la requête
     MIN_YEAR_GAP: 2,            // Écart minimum entre deux années (assoupli en dernier recours)
     MIN_WORDS: 6,               // Un événement plus court est jugé trop flou
@@ -630,7 +635,24 @@
     return withDate(events);
   }
 
-  const viewsCache = new Map(); // titre -> vues sur 30 jours
+  // titre -> vues sur 30 jours. Sauvegardé dans localStorage (24 h) : au rechargement,
+  // les pages déjà analysées ne sont pas redemandées à Wikipédia.
+  const VIEWS_KEY = 'wt:views';
+  const viewsCache = new Map();
+  let viewsStamp = Date.now();
+  try {
+    const raw = JSON.parse(localStorage.getItem(VIEWS_KEY) || 'null');
+    if (raw && raw.v && Date.now() - raw.t < CONFIG.VIEWS_TTL) {
+      viewsStamp = raw.t;
+      Object.entries(raw.v).forEach(([k, n]) => viewsCache.set(k, n));
+    }
+  } catch (e) { /* ignoré */ }
+  function saveViews() {
+    try {
+      const entries = [...viewsCache.entries()].slice(-4000); // garde les plus récents
+      localStorage.setItem(VIEWS_KEY, JSON.stringify({ t: viewsStamp, v: Object.fromEntries(entries) }));
+    } catch (e) { /* quota */ }
+  }
 
   // Vues sur 30 jours pour une liste de titres (50 max). L'API peut répondre en
   // PLUSIEURS morceaux (champ "continue") : on suit la suite jusqu'au bout, sinon
@@ -671,6 +693,7 @@
         if (d) viewsCache.set(t, Object.values(d).reduce((sum, v) => sum + (v || 0), 0));
         else if (finished) viewsCache.set(t, 0);
       });
+      saveViews();
     }
 
     const out = {};
@@ -703,35 +726,51 @@
     });
   }
 
+  // Une tentative : on tire une date, on filtre, on renvoie 5 événements ou null.
+  async function tryDate(mode, last, report) {
+    // Dernière tentative : on assouplit pour ne jamais bloquer le jeu
+    const minViews = last
+      ? (mode === 'easy' ? CONFIG.THRESHOLDS.normal : 0)
+      : CONFIG.THRESHOLDS[mode];
+    const minGap = last ? 1 : CONFIG.MIN_YEAR_GAP;
+
+    const { mm, dd } = randomMonthDay();
+    let usable = shuffle(await fetchEventsForDate(mm, dd)).filter(isUsableEvent);
+
+    if (minViews > 0 && usable.length >= CONFIG.CARDS) {
+      report('Analyse de la popularité…');
+      usable = await filterByPopularity(usable, minViews);
+    }
+    const picked = pickSpread(usable, CONFIG.CARDS, minGap);
+    return picked.length === CONFIG.CARDS ? picked : null;
+  }
+
+  // Renvoie dès que UNE des promesses donne un résultat (null si toutes échouent)
+  function firstSuccess(promises) {
+    return new Promise((resolve) => {
+      let left = promises.length;
+      const fail = () => { if (--left === 0) resolve(null); };
+      promises.forEach((p) => p.then((v) => (v ? resolve(v) : fail()), fail));
+    });
+  }
+
   // Construit une partie complète. Renvoie un tableau de CARDS événements, ou null.
-  // Principe : on tire une date au hasard, on filtre, et si on n'a pas
-  // assez d'événements on recommence avec une autre date.
+  // Principe : on essaie plusieurs dates EN PARALLÈLE (CONFIG.PARALLEL), la première
+  // qui donne assez d'événements gagne. Sinon on recommence avec d'autres dates.
   async function buildGame(mode, report = () => {}) {
     const attempts = CONFIG.ATTEMPTS[mode];
-
-    for (let i = 0; i < attempts; i++) {
-      const last = i === attempts - 1;
-      // Dernière tentative : on assouplit pour ne jamais bloquer le jeu
-      const minViews = last
-        ? (mode === 'easy' ? CONFIG.THRESHOLDS.normal : 0)
-        : CONFIG.THRESHOLDS[mode];
-      const minGap = last ? 1 : CONFIG.MIN_YEAR_GAP;
-
-      const { mm, dd } = randomMonthDay();
-      report(`Chargement du ${dd}/${mm}…`);
-      let usable = shuffle(await fetchEventsForDate(mm, dd)).filter(isUsableEvent);
-
-      if (minViews > 0 && usable.length >= CONFIG.CARDS) {
-        report('Analyse de la popularité…');
-        usable = await filterByPopularity(usable, minViews);
+    report('Chargement…');
+    for (let i = 0; i < attempts; i += CONFIG.PARALLEL) {
+      const wave = [];
+      for (let k = i; k < Math.min(i + CONFIG.PARALLEL, attempts); k++) {
+        wave.push(tryDate(mode, k === attempts - 1, report));
       }
-
-      const picked = pickSpread(usable, CONFIG.CARDS, minGap);
-      if (picked.length === CONFIG.CARDS) {
-        await fillMissingImages(picked); // images manquantes : on les cherche
-        return picked;
+      const game = await firstSuccess(wave);
+      if (game) {
+        await fillMissingImages(game); // images manquantes : seulement pour la partie gagnante
+        return game;
       }
-      if (!last) report('Recherche d’une autre date…');
+      if (i + CONFIG.PARALLEL < attempts) report('Recherche d’autres dates…');
     }
     return null;
   }
@@ -743,8 +782,32 @@
   // CONFIG.RESERVE pour la difficulté choisie. Chaque partie réservée est tout
   // de suite marquée « déjà vue » (played) : deux parties de la réserve ne
   // peuvent donc pas contenir le même événement.
-  // Elle s'arrête après 2 échecs d'affilée (réseau coupé) ; le prochain appel
+  // La réserve est sauvegardée dans localStorage : au rechargement de la page,
+  // la première partie est donc instantanée (valable 7 jours).
+  // refill() s'arrête après 2 échecs d'affilée (réseau coupé) ; le prochain appel
   // (nouvelle partie, changement de difficulté) la relancera.
+  const RESERVE_KEY = 'wt:reserve';
+
+  function persistReserve() {
+    try { localStorage.setItem(RESERVE_KEY, JSON.stringify({ t: Date.now(), games: reserve })); }
+    catch (e) { /* quota */ }
+  }
+
+  function loadReserve() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(RESERVE_KEY) || 'null');
+      if (!raw || !raw.games || Date.now() - raw.t > CONFIG.RESERVE_TTL) return;
+      MODES.forEach((m) => {
+        const list = Array.isArray(raw.games[m]) ? raw.games[m] : [];
+        reserve[m] = list
+          .filter((g) => Array.isArray(g) && g.length === CONFIG.CARDS && g.every((e) => e && e.text && Number.isFinite(e.year)))
+          .slice(0, CONFIG.RESERVE);
+        reserve[m].forEach((g) => g.forEach((e) => played.add(eventKey(e))));
+      });
+    } catch (e) { /* ignoré */ }
+  }
+  loadReserve();
+
   async function refill() {
     if (filling) return;
     if (navigator.connection && navigator.connection.saveData) return; // mode économie de données
@@ -761,6 +824,7 @@
         if (!game) { fails++; continue; }
         game.forEach((e) => played.add(eventKey(e)));
         reserve[mode].push(game);
+        persistReserve();
       }
     } finally {
       filling = false;
@@ -1250,6 +1314,7 @@
 
     // 1) Une partie est déjà prête dans la réserve : affichage instantané
     let events = reserve[mode].shift() || null;
+    if (events) persistReserve();
 
     // 2) Sinon, si une partie de cette difficulté est en cours de préparation,
     //    on l'attend plutôt que de refaire les mêmes requêtes.
@@ -1257,6 +1322,7 @@
       setStatus('Chargement…', 'loading');
       await inFlight.promise;
       events = reserve[mode].shift() || null;
+      if (events) persistReserve();
     }
 
     // 3) Sinon on construit une partie maintenant.
