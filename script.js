@@ -25,7 +25,8 @@
                       un texte, filtrer les événements, lien vers la date
                       dans la page Wikipédia...).
    7. DONNÉES         Appels à l'API de Wikipédia + choix de l'image + filtre
-                      de popularité + construction d'une partie (buildGame).
+                      de popularité + construction d'une partie (buildGame)
+                      + RÉSERVE de parties préparées à l'avance (refill).
    8. MISE EN PAGE    Positionnement des cartes (layout) et du rail
                       (la ligne verticale avec les points) + affichage (render).
    9. DRAG & DROP     Souris, doigt et clavier pour déplacer les cartes.
@@ -35,8 +36,9 @@
 
    LE FLUX D'UNE PARTIE
    --------------------
-   newGame()  →  buildGame()  →  render()  →  le joueur déplace les
-   cartes (drag & drop)  →  checkOrder()  →  newGame() ...
+   newGame()  →  prend une partie dans la réserve (sinon buildGame())  →
+   render()  →  le joueur déplace les cartes (drag & drop)  →  checkOrder()
+   →  newGame() ...   En parallèle, refill() remplit la réserve.
 
    IDÉES CLÉS À CONNAÎTRE
    ----------------------
@@ -52,8 +54,10 @@
    • La variable `order` est la source de vérité : c'est le tableau des
      cartes dans l'ordre affiché. Déplacer une carte = modifier `order`
      puis appeler layout() pour que l'écran suive.
-   • Une partie est préparée en arrière-plan (prefetch) pendant que le
-     joueur réfléchit, pour que « Nouvelle partie » soit quasi instantané.
+   • RÉSERVE : on garde toujours CONFIG.RESERVE parties prêtes à jouer par
+     difficulté (objet `reserve`). refill() les prépare une par une en
+     arrière-plan, dès le démarrage et après chaque partie lancée. Ainsi
+     « Nouvelle partie » est instantané, même si on enchaîne vite.
    • Rien n'est jamais bloquant : en cas d'échec réseau, on réessaie ou
      on assouplit les filtres plutôt que de planter.
    • Abandonner une partie (« Nouvelle partie » sans valider) casse la série.
@@ -69,7 +73,7 @@
 
    POUR MODIFIER LE JEU
    --------------------
-   • Nombre de cartes, difficulté, délais  → CONFIG (juste en dessous)
+   • Nombre de cartes, difficulté, délais, taille de la réserve → CONFIG (juste en dessous)
    • Mots qui excluent un événement         → RECURRING_KEYWORDS
    • Mots qui rendent un événement flou     → VAGUE_NOUNS
    • Images à éviter / pages à déprioriser  → BAD_IMAGE, WEAK_IMAGE, PLACE_DESC, EVENT_DESC
@@ -88,8 +92,8 @@
   const CONFIG = {
     GAP: 12,                    // Espace entre les cartes (px)
     CARDS: 5,                   // Cartes par partie
+    RESERVE: 3,                 // Parties gardées prêtes à l'avance (par difficulté)
     ATTEMPTS: { easy: 10, normal: 6, hard: 6 }, // Dates essayées avant d’assouplir
-    FALLBACK_ATTEMPTS: 3,       // Dates essayées si la partie préparée à l'avance a échoué
     SAMPLE: 100,                // Événements analysés pour la popularité
     BATCH: 50,                  // Max de titres par requête pageviews
     PAGES_PER_EVENT: 3,         // Pages liées prises en compte pour la popularité d'un événement
@@ -161,8 +165,10 @@
   let rafId = null;          // identifiant de la boucle d'animation du drag
   let reorderTimer = null;   // minuteur du réordonnancement final
   let settleTimers = [];     // minuteurs de l'animation « la carte se pose »
-  let nextGame = null;       // { mode, promise } : partie préparée en arrière-plan
-  const played = new Set();  // Événements déjà vus pendant la session (évite les doublons)
+  const reserve = { easy: [], normal: [], hard: [] }; // parties prêtes à jouer, par difficulté
+  let filling = false;       // true tant que refill() tourne
+  let inFlight = null;       // { mode, promise } : partie en cours de préparation
+  const played = new Set();  // Événements déjà vus (ou réservés) pendant la session (évite les doublons)
 
   // ============================================================
   // 3. DOM : raccourcis vers les éléments de la page
@@ -432,7 +438,7 @@
   }
 
   // Un événement est utilisable s'il n'est pas récurrent, ne révèle pas
-  // son année, est assez clair et n'a pas déjà été joué.
+  // son année, est assez clair et n'a pas déjà été joué (ou mis en réserve).
   function isUsableEvent(e) {
     return !isRecurringEvent(e.text)
       && !leaksYear(e)
@@ -700,9 +706,8 @@
   // Construit une partie complète. Renvoie un tableau de CARDS événements, ou null.
   // Principe : on tire une date au hasard, on filtre, et si on n'a pas
   // assez d'événements on recommence avec une autre date.
-  // `maxAttempts` (optionnel) limite le nombre de dates essayées.
-  async function buildGame(mode, report = () => {}, maxAttempts) {
-    const attempts = maxAttempts || CONFIG.ATTEMPTS[mode];
+  async function buildGame(mode, report = () => {}) {
+    const attempts = CONFIG.ATTEMPTS[mode];
 
     for (let i = 0; i < attempts; i++) {
       const last = i === attempts - 1;
@@ -731,11 +736,36 @@
     return null;
   }
 
-  // Prépare la prochaine partie pendant que le joueur réfléchit
-  // (désactivé si l'utilisateur est en mode « économie de données »)
-  function prefetch(mode) {
-    if (navigator.connection && navigator.connection.saveData) return;
-    nextGame = { mode, promise: buildGame(mode).catch(() => null) };
+  // ------------------------------------------------------------
+  // RÉSERVE : des parties toujours prêtes à l'avance
+  // ------------------------------------------------------------
+  // refill() prépare des parties UNE PAR UNE (pas de rafale de requêtes) jusqu'à
+  // CONFIG.RESERVE pour la difficulté choisie. Chaque partie réservée est tout
+  // de suite marquée « déjà vue » (played) : deux parties de la réserve ne
+  // peuvent donc pas contenir le même événement.
+  // Elle s'arrête après 2 échecs d'affilée (réseau coupé) ; le prochain appel
+  // (nouvelle partie, changement de difficulté) la relancera.
+  async function refill() {
+    if (filling) return;
+    if (navigator.connection && navigator.connection.saveData) return; // mode économie de données
+    filling = true;
+    try {
+      let fails = 0;
+      while (fails < 2) {
+        const mode = modeSelect.value; // relu à chaque tour : suit le changement de difficulté
+        if (reserve[mode].length >= CONFIG.RESERVE) break;
+        const promise = buildGame(mode).catch(() => null);
+        inFlight = { mode, promise };
+        const game = await promise;
+        inFlight = null;
+        if (!game) { fails++; continue; }
+        game.forEach((e) => played.add(eventKey(e)));
+        reserve[mode].push(game);
+      }
+    } finally {
+      filling = false;
+      inFlight = null;
+    }
   }
 
   // ============================================================
@@ -1196,7 +1226,7 @@
     if (busy) validateBtn.disabled = true;
   }
 
-  // Lance une partie : remet à zéro, charge les événements, les mélange, affiche.
+  // Lance une partie : remet à zéro, prend une partie de la réserve, la mélange, l'affiche.
   async function newGame() {
     if (loading) return; // évite de lancer deux chargements en même temps
     setBusy(true);
@@ -1217,29 +1247,28 @@
 
     const mode = modeSelect.value;
     store.set('mode', mode);
-    setStatus('Chargement…', 'loading');
 
-    // 1) On utilise la partie préparée en avance si elle correspond à la difficulté
-    let events = null;
-    let usedPrefetch = false;
-    if (nextGame && nextGame.mode === mode) {
-      usedPrefetch = true;
-      events = await nextGame.promise;
+    // 1) Une partie est déjà prête dans la réserve : affichage instantané
+    let events = reserve[mode].shift() || null;
+
+    // 2) Sinon, si une partie de cette difficulté est en cours de préparation,
+    //    on l'attend plutôt que de refaire les mêmes requêtes.
+    if (!events && inFlight && inFlight.mode === mode) {
+      setStatus('Chargement…', 'loading');
+      await inFlight.promise;
+      events = reserve[mode].shift() || null;
     }
-    nextGame = null;
-    // 2) Sinon (ou si elle a échoué) on en construit une maintenant.
-    //    Si la partie préparée a déjà échoué, on limite les essais pour ne pas doubler l'attente.
+
+    // 3) Sinon on construit une partie maintenant.
     if (!events) {
-      events = await buildGame(
-        mode,
-        (t) => setStatus(t, 'loading'),
-        usedPrefetch ? CONFIG.FALLBACK_ATTEMPTS : undefined
-      );
+      setStatus('Chargement…', 'loading');
+      events = await buildGame(mode, (t) => setStatus(t, 'loading'));
     }
 
     if (!events) {
       setBusy(false);
       setStatus('Connexion impossible. Réessaie.', 'error');
+      refill(); // on retentera de remplir la réserve
       return;
     }
 
@@ -1260,7 +1289,7 @@
     validateBtn.disabled = false;
     setStatus('Prêt', 'ready');
 
-    prefetch(mode); // on prépare déjà la partie suivante
+    refill(); // on complète la réserve en arrière-plan
   }
 
   // ============================================================
@@ -1269,11 +1298,11 @@
   validateBtn.addEventListener('click', checkOrder);
   newGameBtn.addEventListener('click', newGame);
 
-  // Quand on change la difficulté : on la mémorise et on prépare une partie adaptée
-  // (le changement ne s'applique qu'à la prochaine partie)
+  // Quand on change la difficulté : on la mémorise et on remplit la réserve
+  // de cette difficulté (le changement ne s'applique qu'à la prochaine partie)
   modeSelect.addEventListener('change', () => {
     store.set('mode', modeSelect.value);
-    if (!loading) prefetch(modeSelect.value);
+    refill();
   });
 
   // Au chargement : on restaure la dernière difficulté choisie (« normal » par défaut)
@@ -1281,5 +1310,5 @@
   modeSelect.value = MODES.includes(savedMode) ? savedMode : 'normal';
 
   renderStats(); // affiche les stats sauvegardées
-  newGame();     // lance la première partie
+  newGame();     // lance la première partie (puis remplit la réserve)
 })();
