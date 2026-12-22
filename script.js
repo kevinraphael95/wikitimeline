@@ -94,18 +94,18 @@
   const CONFIG = {
     GAP: 12,                    // Espace entre les cartes (px)
     CARDS: 5,                   // Cartes par partie
-    RESERVE: 3,                 // Parties gardées prêtes à l'avance (par difficulté)
+    RESERVE: 3,                 // Parties gardées prêtes à l'avance (par mode)
     PARALLEL: 3,                // Dates essayées en même temps (la première qui réussit gagne)
     RESERVE_TTL: 7 * 24 * 3600 * 1000, // ms : durée de vie de la réserve sauvegardée (7 jours)
     VIEWS_TTL: 24 * 3600 * 1000,       // ms : durée de vie du cache des vues de pages (24 h)
-    ATTEMPTS: { easy: 10, normal: 6, hard: 6 }, // Dates essayées avant d’assouplir
+    ATTEMPTS: { random: 6 },     // Dates essayées avant d’assouplir
     SAMPLE: 60,                 // Événements analysés pour la popularité
     BATCH: 50,                  // Max de titres par requête pageviews
     PAGES_PER_EVENT: 2,         // Pages liées prises en compte pour la popularité d'un événement
     FETCH_TIMEOUT: 12000,       // ms : au-delà, on abandonne la requête
     MIN_YEAR_GAP: 2,            // Écart minimum entre deux années (assoupli en dernier recours)
     MIN_WORDS: 6,               // Un événement plus court est jugé trop flou
-    THRESHOLDS: { easy: 30000, normal: 10000, hard: 0 }, // Vues sur 30 jours
+    THRESHOLDS: { random: 10000 }, // Vues sur 30 jours
     REORDER_DELAY: 1100,        // ms avant de remettre les cartes dans le bon ordre
     EDGE_SCROLL: 70,            // Zone de défilement auto en bord d’écran (px)
     IMAGE_WIDTH: 500            // Largeur demandée pour les images (px) : plus net que 320
@@ -118,7 +118,21 @@
     + 'box-shadow .2s, border-color .2s, background .2s, opacity .2s, scale .2s';
 
   // Les 3 niveaux de difficulté (doivent correspondre aux <option> du HTML)
-  const MODES = ['easy', 'normal', 'hard'];
+  const MODES = ['random', 'ww2', 'ww1', 'france', 'revolution', 'napoleon', 'coldwar'];
+
+  // Thèmes : morceau de requête Wikidata qui sélectionne les événements (?e).
+  // « part » = tout ce qui fait partie (P361) du sujet, directement ou non.
+  // Pour ajouter un thème : une ligne ici, son nom dans MODES et une <option> dans index.html.
+  const part = (id) => `?e wdt:P361+ wd:${id} .`;
+  const THEMES = {
+    ww2: part('Q362'),
+    ww1: part('Q361'),
+    revolution: part('Q6534'),
+    napoleon: part('Q78994'),
+    coldwar: part('Q8683'),
+    // Batailles, sièges, traités, révolutions et révoltes situés en France
+    france: 'VALUES ?type { wd:Q178561 wd:Q188055 wd:Q131569 wd:Q10931 wd:Q124734 } ?e wdt:P31 ?type ; wdt:P17 wd:Q142 .'
+  };
 
   // Nombre de jours par mois (février = 29 pour inclure le 29 février)
   const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -170,7 +184,7 @@
   let rafId = null;          // identifiant de la boucle d'animation du drag
   let reorderTimer = null;   // minuteur du réordonnancement final
   let settleTimers = [];     // minuteurs de l'animation « la carte se pose »
-  const reserve = { easy: [], normal: [], hard: [] }; // parties prêtes à jouer, par difficulté
+  const reserve = Object.fromEntries(MODES.map((m) => [m, []])); // parties prêtes à jouer, par mode
   let filling = false;       // true tant que refill() tourne
   let inFlight = null;       // { mode, promise } : partie en cours de préparation
   const played = new Set();  // Événements déjà vus (ou réservés) pendant la session (évite les doublons)
@@ -463,7 +477,7 @@
   }
 
   // Le tableau est-il déjà trié par année croissante ?
-  const isSorted = (arr) => arr.every((x, i) => i === 0 || arr[i - 1].year <= x.year);
+  const isSorted = (arr) => arr.every((x, i) => i === 0 || (arr[i - 1].when ?? arr[i - 1].year) <= (x.when ?? x.year));
 
   // ============================================================
   // 7. DONNÉES (Wikipédia)
@@ -730,7 +744,7 @@
   async function tryDate(mode, last, report) {
     // Dernière tentative : on assouplit pour ne jamais bloquer le jeu
     const minViews = last
-      ? (mode === 'easy' ? CONFIG.THRESHOLDS.normal : 0)
+      ? 0
       : CONFIG.THRESHOLDS[mode];
     const minGap = last ? 1 : CONFIG.MIN_YEAR_GAP;
 
@@ -754,12 +768,79 @@
     });
   }
 
+  // ------------------------------------------------------------
+  // MODE THÉMATIQUE (Wikidata)
+  // ------------------------------------------------------------
+  // Clé de tri : l'année avec sa fraction (mode thématique) ou l'année seule.
+  const timeOf = (e) => e.when ?? e.year;
+  const themeCache = new Map();
+
+  async function fetchTheme(mode) {
+    if (themeCache.has(mode)) return themeCache.get(mode);
+    const query = `SELECT ?e ?name ?article ?links (MIN(?d) AS ?date) (SAMPLE(?p) AS ?img) WHERE {
+      ${THEMES[mode]}
+      ?e wikibase:sitelinks ?links ; wdt:P585|wdt:P580 ?d .
+      FILTER(?links >= 8)
+      ?article schema:about ?e ; schema:isPartOf <https://fr.wikipedia.org/> ; schema:name ?name .
+      OPTIONAL { ?e wdt:P18 ?p }
+    } GROUP BY ?e ?name ?article ?links ORDER BY DESC(?links) LIMIT 150`;
+    const data = await fetchJson('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+    if (!data || !data.results) return []; // un échec n'est pas mis en cache
+
+    const seen = new Set();
+    const list = [];
+    data.results.bindings.forEach((r) => {
+      const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(r.date.value);
+      const name = r.name.value;
+      // Un titre qui contient une année donnerait la réponse
+      if (!m || seen.has(name) || /\d{4}/.test(name)) return;
+      seen.add(name);
+      const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+      const precise = !(month === 1 && day === 1); // 1er janvier = souvent « année seule »
+      list.push({
+        text: name,
+        title: name,
+        titles: [name],
+        year,
+        precise,
+        when: year + (month - 1) / 12 + (day - 1) / 372,
+        label: precise ? `${day === 1 ? '1er' : day} ${MONTHS_FR[month - 1]} ${year}` : String(year),
+        url: r.article.value,
+        img: r.img ? r.img.value.replace(/^http:/, 'https:') + '?width=' + CONFIG.IMAGE_WIDTH : null
+      });
+    });
+    if (list.length >= CONFIG.CARDS) themeCache.set(mode, list);
+    return list;
+  }
+
+  // 5 événements assez éloignés : environ 1 mois, ou 1 an si une date est imprécise
+  function pickTheme(list) {
+    const chosen = [];
+    for (const e of list) {
+      if (chosen.length >= CONFIG.CARDS) break;
+      if (chosen.every((c) => (c.precise && e.precise
+        ? Math.abs(c.when - e.when) >= 0.1
+        : c.year !== e.year))) chosen.push(e);
+    }
+    return chosen.length === CONFIG.CARDS ? chosen : null;
+  }
+
+  async function buildThemeGame(mode) {
+    const pool = await fetchTheme(mode);
+    const fresh = pool.filter((e) => !played.has(eventKey(e)));
+    // Quand tout le thème a été vu, on recommence avec l'ensemble
+    const game = pickTheme(shuffle(fresh)) || pickTheme(shuffle(pool));
+    if (game) await fillMissingImages(game);
+    return game;
+  }
+
   // Construit une partie complète. Renvoie un tableau de CARDS événements, ou null.
   // Principe : on essaie plusieurs dates EN PARALLÈLE (CONFIG.PARALLEL), la première
   // qui donne assez d'événements gagne. Sinon on recommence avec d'autres dates.
   async function buildGame(mode, report = () => {}) {
-    const attempts = CONFIG.ATTEMPTS[mode];
     report('Chargement…');
+    if (THEMES[mode]) return buildThemeGame(mode);
+    const attempts = CONFIG.ATTEMPTS[mode];
     for (let i = 0; i < attempts; i += CONFIG.PARALLEL) {
       const wave = [];
       for (let k = i; k < Math.min(i + CONFIG.PARALLEL, attempts); k++) {
@@ -997,7 +1078,7 @@
       // (invisible tant que la partie n'est pas validée)
       const year = document.createElement('div');
       year.className = 'year';
-      year.textContent = formatYear(item.year);
+      year.textContent = item.label || formatYear(item.year);
 
       card.append(im, grip, content, year);
       cardEls[item.id] = card;
@@ -1222,7 +1303,7 @@
     let end = 0;
     for (let i = 0; i < n; i++) {
       for (let j = 0; j < i; j++) {
-        if (items[j].year < items[i].year && len[j] + 1 > len[i]) {
+        if (timeOf(items[j]) < timeOf(items[i]) && len[j] + 1 > len[i]) {
           len[i] = len[j] + 1;
           prev[i] = j;
         }
@@ -1241,7 +1322,7 @@
     solved = true;
     validateBtn.disabled = true;
 
-    const correct = order.slice().sort((a, b) => a.year - b.year); // l'ordre exact
+    const correct = order.slice().sort((a, b) => timeOf(a) - timeOf(b)); // l'ordre exact
     const inOrder = longestOrderedSet(order); // cartes bien placées entre elles
 
     // Colore chaque carte : vert si bien placée, rouge sinon
@@ -1344,6 +1425,8 @@
       id: `c${i}`,              // identifiant interne de la carte (c0, c1...)
       text: cleanText(e.text),
       year: e.year,
+      when: e.when,
+      label: e.label,
       url: deepLink(e.url, e),  // page de l'événement, ouverte au bon passage
       img: e.img || null        // image de la page Wikipédia (affichée en style alternatif)
     }));
@@ -1371,9 +1454,9 @@
     refill();
   });
 
-  // Au chargement : on restaure la dernière difficulté choisie (« normal » par défaut)
-  const savedMode = store.get('mode', 'normal');
-  modeSelect.value = MODES.includes(savedMode) ? savedMode : 'normal';
+  // Au chargement : on restaure la dernière difficulté choisie (« random » par défaut)
+  const savedMode = store.get('mode', 'random');
+  modeSelect.value = MODES.includes(savedMode) ? savedMode : 'random';
 
   renderStats(); // affiche les stats sauvegardées
   newGame();     // lance la première partie (puis remplit la réserve)
