@@ -173,3 +173,12 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ── Taille adaptative : tout est en rem, donc tout suit cette ligne ── */
+html { font-size: clamp(13px, min(1.05vw, 1.9vh), 40px); }
+@media (max-width: 760px) { html { font-size: clamp(14px, 4.1vw, 18px); } }
+@media (min-width: 761px) {
+  .app { max-width: min(96vw, 92rem); }
+  :root { --th: clamp(15rem, 46vh, 28rem); }
+  .im { height: calc(var(--th) * .42); }
+}
