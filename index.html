@@ -77,11 +77,17 @@
         <div class="stat"><span class="stat__v" id="s-perfect">0/0</span><span class="stat__l">Parfaites</span></div>
       </div>
       <div class="mode">
-        <label class="sr-only" for="modeSelect">Difficulté</label>
-        <select id="modeSelect" class="select" title="Facile : pages très célèbres · Difficile : aucun filtre">
-          <option value="easy">Facile</option>
-          <option value="normal">Normal</option>
-          <option value="hard">Difficile</option>
+        <label class="sr-only" for="modeSelect">Mode de jeu</label>
+        <select id="modeSelect" class="select" title="Aléatoire : toute l’histoire · Thématique : un seul sujet">
+          <option value="random">Aléatoire</option>
+          <optgroup label="Thématique">
+            <option value="ww2">Seconde Guerre mondiale</option>
+            <option value="ww1">Première Guerre mondiale</option>
+            <option value="france">Histoire de France</option>
+            <option value="revolution">Révolution française</option>
+            <option value="napoleon">Guerres napoléoniennes</option>
+            <option value="coldwar">Guerre froide</option>
+          </optgroup>
         </select>
       </div>
       <button id="styleToggle" class="icon-btn" type="button" aria-label="Passer au style alternatif"></button>
