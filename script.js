@@ -118,7 +118,8 @@
     + 'box-shadow .2s, border-color .2s, background .2s, opacity .2s, scale .2s';
 
   // Les 3 niveaux de difficulté (doivent correspondre aux <option> du HTML)
-  const MODES = ['random', 'ww2', 'ww1', 'france', 'revolution', 'napoleon', 'coldwar'];
+  const MODES = ['random', 'surprise', 'ww2', 'ww1', 'france', 'revolution', 'napoleon', 'coldwar',
+                 'hundred', 'crusades', 'thirty', 'usindep', 'uscivil', 'spain', 'vietnam'];
 
   // Thèmes : morceau de requête Wikidata qui sélectionne les événements (?e).
   // « part » = tout ce qui fait partie (P361) du sujet, directement ou non.
@@ -130,6 +131,13 @@
     revolution: part('Q6534'),
     napoleon: part('Q78994'),
     coldwar: part('Q8683'),
+    hundred: part('Q12551'),
+    crusades: part('Q12546'),
+    thirty: part('Q2487'),
+    usindep: part('Q40949'),
+    uscivil: part('Q8676'),
+    spain: part('Q10859'),
+    vietnam: part('Q8740'),
     // Batailles, sièges, traités, révolutions et révoltes situés en France
     france: 'VALUES ?type { wd:Q178561 wd:Q188055 wd:Q131569 wd:Q10931 wd:Q124734 } ?e wdt:P31 ?type ; wdt:P17 wd:Q142 .'
   };
@@ -834,11 +842,22 @@
     return game;
   }
 
+  // « Thème au hasard » : essaie les thèmes dans le désordre jusqu'à en trouver un jouable
+  async function buildSurpriseGame() {
+    for (const theme of shuffle(Object.keys(THEMES)).slice(0, 4)) {
+      const game = await buildThemeGame(theme);
+      // Le thème est noté sur chaque événement (conservé dans la réserve)
+      if (game) return game.map((e) => ({ ...e, theme }));
+    }
+    return null;
+  }
+
   // Construit une partie complète. Renvoie un tableau de CARDS événements, ou null.
   // Principe : on essaie plusieurs dates EN PARALLÈLE (CONFIG.PARALLEL), la première
   // qui donne assez d'événements gagne. Sinon on recommence avec d'autres dates.
   async function buildGame(mode, report = () => {}) {
     report('Chargement…');
+    if (mode === 'surprise') return buildSurpriseGame();
     if (THEMES[mode]) return buildThemeGame(mode);
     const attempts = CONFIG.ATTEMPTS[mode];
     for (let i = 0; i < attempts; i += CONFIG.PARALLEL) {
@@ -1436,7 +1455,9 @@
     render();
     setBusy(false);
     validateBtn.disabled = false;
-    setStatus('Prêt', 'ready');
+    const { theme } = events[0];
+    const option = theme && modeSelect.querySelector(`option[value="${theme}"]`);
+    setStatus(option ? `Thème : ${option.textContent}` : 'Prêt', 'ready');
 
     refill(); // on complète la réserve en arrière-plan
   }
