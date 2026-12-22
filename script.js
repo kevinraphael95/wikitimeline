@@ -1468,11 +1468,9 @@
   validateBtn.addEventListener('click', checkOrder);
   newGameBtn.addEventListener('click', newGame);
 
-  // Quand on change la difficulté : on la mémorise et on remplit la réserve
-  // de cette difficulté (le changement ne s'applique qu'à la prochaine partie)
+  // Changer de mode relance aussitôt une partie
   modeSelect.addEventListener('change', () => {
-    store.set('mode', modeSelect.value);
-    refill();
+    newGame(); // charge tout de suite une partie du nouveau mode (newGame mémorise le choix)
   });
 
   // Au chargement : on restaure la dernière difficulté choisie (« random » par défaut)
