@@ -182,3 +182,10 @@ html { font-size: clamp(13px, min(1.05vw, 1.9vh), 40px); }
   :root { --th: clamp(15rem, 46vh, 28rem); }
   .im { height: calc(var(--th) * .42); }
 }
+
+/* Poignée : 6 points proportionnels, jamais coupés */
+@media (max-width: 760px) { .grip::before { width: .625rem; height: .9375rem; background: radial-gradient(circle closest-side, var(--grip-dot) 62%, transparent 74%) 0 0 / 50% 33.3334%; flex: none; } }
+@media (min-width: 761px) {
+  .grip { background: var(--grip-bg); }
+  .grip::before { content: ''; position: absolute; inset: 0; margin: auto; width: .625rem; height: .9375rem; background: radial-gradient(circle closest-side, var(--grip-dot) 62%, transparent 74%) 0 0 / 50% 33.3334%; }
+}
