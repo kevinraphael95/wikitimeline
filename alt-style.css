@@ -59,7 +59,7 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
 
 /* ── Question ───────────────────────────────────────────── */
 .ask { text-align: center; display: grid; gap: .35rem; padding-top: .6rem; }
-.ask h1 { font-family: var(--serif); font-size: 1.7rem; font-weight: 700; letter-spacing: -.015em; line-height: 1.2; }
+.ask h1 { font-family: var(--serif); font-size: 2.15rem; font-weight: 700; letter-spacing: -.015em; line-height: 1.2; }
 .ask h1 em { font-style: normal; }
 .ask::after { content: 'Glisse les cartes pour les classer du plus ancien au plus récent, puis clique sur Valider. Les dates restent cachées jusqu’à la validation.'; color: var(--mute); font-size: .98rem; line-height: 1.45; max-width: 42rem; margin: 0 auto; }
 
