@@ -192,12 +192,22 @@ html { font-size: clamp(13px, min(1.05vw, 1.9vh), 40px); }
 
 
 /* ── Consigne et explications en plus grand ── */
-.ask h1 { font-size: 2.5rem; }
-.ask::after { font-size: 1.3rem; max-width: 52rem; }
-.status { font-size: 1.25rem; min-height: 1.9rem; }
-.foot { font-size: 1rem; }
-@media (min-width: 761px) { main::before { font-size: 1.15rem; } }
+.ask h1 { font-size: 2.35rem; }
+.ask::after { font-size: 1.15rem; max-width: 48rem; }
+.status { font-size: 1.12rem; min-height: 1.7rem; }
+.foot { font-size: .92rem; }
+@media (min-width: 761px) { main::before { font-size: 1rem; } }
 @media (max-width: 760px) {
-  .ask h1 { font-size: 1.6rem; }
-  .status { font-size: 1.1rem; }
+  .ask h1 { font-size: 1.5rem; }
+  .status { font-size: 1.05rem; }
+}
+
+/* ── En-tête un peu plus grand (écran large) ── */
+@media (min-width: 761px) {
+  .brand { font-size: 2.25rem; }
+  .stat__v { font-size: 1.4rem; }
+  .stat, .stat__l { font-size: 1rem; }
+  .select { height: 2.85rem; font-size: 1.05rem; }
+  .icon-btn { width: 2.85rem; height: 2.85rem; }
+  .icon-btn svg { width: 1.35rem; height: 1.35rem; }
 }
