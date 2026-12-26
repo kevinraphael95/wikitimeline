@@ -328,6 +328,7 @@
       el.style.transition = 'none';
       el.style.transform = '';
       el.style.width = '';
+      el.style.height = '';
     });
     // Le CSS vient de changer : on attend deux images avant de mesurer
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -950,7 +951,7 @@
     if (isHorizontal()) { layoutHorizontal(excludeId); return; }
 
     // Retour en vertical : les largeurs fixées par la mise en page horizontale sont effacées
-    order.forEach((item) => { if (cardEls[item.id]) cardEls[item.id].style.width = ''; });
+    order.forEach((item) => { if (cardEls[item.id]) Object.assign(cardEls[item.id].style, { width: '', height: '' }); });
 
     // Lectures groupées, puis écritures : pas de recalcul de mise en page en boucle
     const heights = order.map((item) => (cardEls[item.id] ? cardEls[item.id].offsetHeight : 0));
@@ -995,7 +996,16 @@
       el.setAttribute('aria-posinset', i + 1);
     });
 
-    // Toutes les cartes ont la même hauteur (fixée par le CSS)
+    // Toutes les cartes ont la même hauteur : celle du CSS, agrandie s'il le faut
+    // pour que le texte le plus long ne soit jamais coupé
+    const cards = order.map((item) => cardEls[item.id]).filter(Boolean);
+    cards.forEach((el) => { el.style.height = ''; });
+    const extra = Math.max(0, ...cards.map((el) =>
+      el.querySelector('.title').scrollHeight - el.querySelector('.content').clientHeight));
+    if (extra) {
+      const height = cards[0].offsetHeight + extra;
+      cards.forEach((el) => { el.style.height = height + 'px'; });
+    }
     const first = cardEls[order[0].id];
     boardEl.style.height = (first ? first.offsetHeight : 0) + 'px';
     railEl.style.height = '0px';
