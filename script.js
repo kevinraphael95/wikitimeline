@@ -1485,3 +1485,42 @@
   renderStats(); // affiche les stats sauvegardées
   newGame();     // lance la première partie (puis remplit la réserve)
 })();
+
+  // ============================================================
+  // 13. ACCÈS POUR LE MULTIJOUEUR (multi.js)
+  // ============================================================
+  // Ne touche ni à l'affichage ni aux stats solo
+  async function detach() {
+    while (loading) await new Promise((r) => setTimeout(r, 100));
+    order = [];   // le solo ne repositionne plus le plateau
+    cardEls = {};
+  }
+
+  async function nextRound() {
+    await detach();
+    const mode = modeSelect.value;
+    let events = reserve[mode].shift();
+    if (!events && inFlight && inFlight.mode === mode) {
+      await inFlight.promise;
+      events = reserve[mode].shift();
+    }
+    if (events) persistReserve();
+    else events = await buildGame(mode);
+    if (!events) return null;
+    events.forEach((e) => played.add(eventKey(e)));
+    refill();
+
+    let items = events.map((e, i) => ({
+      id: `c${i}`,
+      text: cleanText(e.text),
+      year: e.year,
+      when: e.when,
+      label: e.label || formatYear(e.year),
+      url: deepLink(e.url, e),
+      img: e.img || null
+    }));
+    do { items = shuffle(items); } while (isSorted(items));
+    return items;
+  }
+
+  window.wikiTimeline = { detach, nextRound };
