@@ -242,6 +242,3 @@ html { font-size: clamp(13px, min(1.05vw, 1.9vh), 40px); }
 /* La barre prend la même largeur que dans le style alternatif, le jeu garde la sienne */
 .app > :not(.top):not(.sr-only) { width: 100%; max-width: 76rem; margin-left: auto; margin-right: auto; }
 .stat { padding-top: 0; padding-bottom: 0; }
-
-/* Bascule de style : placement direct, sans animation */
-#board.no-anim .card, #board.no-anim .card * { transition: none !important; }
