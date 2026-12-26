@@ -189,3 +189,15 @@ html { font-size: clamp(13px, min(1.05vw, 1.9vh), 40px); }
   .grip { background: var(--grip-bg); }
   .grip::before { content: ''; position: absolute; inset: 0; margin: auto; width: .625rem; height: .9375rem; background: radial-gradient(circle closest-side, var(--grip-dot) 62%, transparent 74%) 0 0 / 50% 33.3334%; }
 }
+
+
+/* ── Consigne et explications en plus grand ── */
+.ask h1 { font-size: 2.5rem; }
+.ask::after { font-size: 1.3rem; max-width: 52rem; }
+.status { font-size: 1.25rem; min-height: 1.9rem; }
+.foot { font-size: 1rem; }
+@media (min-width: 761px) { main::before { font-size: 1.15rem; } }
+@media (max-width: 760px) {
+  .ask h1 { font-size: 1.6rem; }
+  .status { font-size: 1.1rem; }
+}
