@@ -359,7 +359,7 @@
 
   // Change le message de la barre du bas.
   // `state` pilote l'icône et la couleur via CSS : loading | ready | win | lose | error
-  function setStatus(text, state = 'ready') {
+  function setStatus(text = '', state = 'ready') {
     statusEl.textContent = text;
     statusEl.dataset.state = state;
     statusEl.title = text; // utile quand le texte est tronqué
@@ -1451,7 +1451,8 @@
     validateBtn.disabled = false;
     const { theme } = events[0];
     const option = theme && modeSelect.querySelector(`option[value="${theme}"]`);
-    setStatus(option ? `Thème : ${option.textContent}` : '', 'ready');
+    if (option) setStatus(`Thème : ${option.textContent}`);
+    else setStatus(); // efface « Chargement… »
 
     refill(); // on complète la réserve en arrière-plan
   }
