@@ -1139,12 +1139,6 @@
   //                  (dragLoopX pour la mise en page horizontale)
   //   pointerup    → on « lâche » la carte, elle se range (onPointerEnd)
 
-  // Annonce la position pour les lecteurs d'écran (et dans la barre d'état)
-  function announcePosition(id) {
-    const pos = order.findIndex((o) => o.id === id) + 1;
-    setStatus(`Carte en position ${pos} sur ${order.length}`, 'ready');
-  }
-
   // Boucle de glissement en mise en page horizontale (style alternatif, écran large)
   function dragLoopX() {
     const { card, clientX, offsetX } = dragState;
@@ -1262,13 +1256,12 @@
 
     // dragState est libéré tout de suite : un nouveau drag peut démarrer
     // pendant l’animation de retour.
-    const { card, id } = dragState;
+    const { card } = dragState;
     dragState = null;
 
     card.classList.remove('dragging');
     card.classList.add('settling');
     layout(null); // la carte glisse jusqu'à son emplacement final
-    announcePosition(id);
 
     const timer = setTimeout(() => {
       card.classList.remove('settling');
@@ -1304,7 +1297,6 @@
     const [moved] = order.splice(from, 1);
     order.splice(to, 0, moved);
     layout(null);
-    announcePosition(moved.id);
   });
 
   // ============================================================
