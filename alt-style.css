@@ -157,3 +157,14 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ── 10. En-tête mobile : grand titre, puis stats et thème sur une ligne ── */
+@media (max-width: 760px) {
+  .ask { display: none; }
+  .brand { min-width: 0; font-size: 1.9rem; white-space: nowrap; }
+  .stats { order: 4; flex: 1; min-width: 0; justify-content: flex-start; gap: .7rem; margin-top: .6rem; background: none; border: 0; box-shadow: none; }
+  .stat { min-width: 0; padding: 0; }
+  .stat + .stat { border-left: 0; }
+  .mode { order: 5; margin-top: .6rem; }
+  .select { max-width: 40vw; }
+}
