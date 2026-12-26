@@ -7,6 +7,8 @@
   const CODE = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright'];
   let root, peer, hostConn, host = false, myId = 0, nextId = 1, code = '';
   let S = null, held = null, loading = false, pos = 0, inGame = false, round = 0;
+  let pass = '', lastMove = 0;
+  const COOLDOWN = 150; // ms entre deux déplacements
   const conns = new Map(); // id du joueur -> connexion (côté hôte)
   const $ = (s) => root.querySelector(s);
   const el = (id) => document.getElementById(id);
@@ -25,17 +27,43 @@
   function open() {
     root = document.createElement('dialog');
     root.style.cssText = 'margin:auto;padding:1.5rem;border:1px solid var(--accent);border-radius:1rem;background:var(--bg);color:var(--ink)';
-    root.innerHTML = `<div style="display:grid;gap:.8rem;justify-items:center">
-  <strong>Jouer à plusieurs</strong>
-  <input id="wm-name" class="select" style="background-image:none" placeholder="Pseudo" maxlength="14">
-  <button id="wm-create" class="btn" type="button">Créer un salon</button>
-  <input id="wm-code" class="select" style="background-image:none" placeholder="Code" maxlength="5">
-  <button id="wm-join" class="btn btn--ghost" type="button">Rejoindre</button>
+    root.innerHTML = `<style>#wm-box, #wm-box div { display:grid; gap:.8rem; justify-items:center }
+  #wm-box [hidden] { display:none } #wm-box input { background-image:none }</style>
+<div id="wm-box">
+  <strong id="wm-title">Jouer à plusieurs</strong>
+  <div id="wm-home">
+    <button id="wm-create" class="btn" type="button">Créer un salon</button>
+    <button id="wm-join" class="btn btn--ghost" type="button">Rejoindre un salon</button>
+  </div>
+  <div id="wm-form" hidden>
+    <input id="wm-name" class="select" placeholder="Pseudo" maxlength="14" autocomplete="off">
+    <div id="wm-codebox"><input id="wm-code" class="select" placeholder="Code du salon" maxlength="5" autocomplete="off"></div>
+    <input id="wm-pass" class="select" type="password" maxlength="20" autocomplete="off">
+    <button id="wm-go" class="btn" type="button"></button>
+    <button id="wm-back" class="btn btn--ghost" type="button">Retour</button>
+  </div>
   <p id="wm-msg" aria-live="polite"></p>
-  <button id="wm-close" class="btn btn--ghost" type="button">Fermer</button></div>`;
+  <button id="wm-close" class="btn btn--ghost" type="button">Fermer</button>
+</div>`;
     document.body.append(root);
-    $('#wm-create').onclick = () => withPeer(create);
-    $('#wm-join').onclick = () => withPeer(join);
+    let joining = false;
+    const show = (form) => {
+      $('#wm-home').hidden = form;
+      $('#wm-form').hidden = !form;
+      $('#wm-codebox').hidden = !joining;
+      $('#wm-title').textContent = !form ? 'Jouer à plusieurs' : joining ? 'Rejoindre un salon' : 'Créer un salon';
+      $('#wm-pass').placeholder = joining ? 'Mot de passe (si demandé)' : 'Mot de passe (facultatif)';
+      $('#wm-go').textContent = joining ? 'Rejoindre' : 'Créer';
+      $('#wm-msg').textContent = '';
+      if (form) $('#wm-name').focus();
+    };
+    $('#wm-create').onclick = () => { joining = false; show(true); };
+    $('#wm-join').onclick = () => { joining = true; show(true); };
+    $('#wm-back').onclick = () => show(false);
+    $('#wm-go').onclick = () => withPeer(joining ? join : create);
+    $('#wm-form').onkeydown = (e) => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT' && !$('#wm-go').disabled) $('#wm-go').click();
+    };
     $('#wm-close').onclick = quit;
     root.oncancel = quit;
     root.showModal();
@@ -72,16 +100,21 @@
     card.setPointerCapture(e.pointerId);
     act({ t: 'grab', id: held });
   });
-  capture('pointermove', (e) => {
+  // Déplace la carte tenue vers la place visée par le pointeur
+  function moveHeld(e) {
     if (!held || S.locks[held] !== myId) return;
     const to = S.order.filter((id) => id !== held).filter((id) => {
       const r = node(id).getBoundingClientRect();
       return wide() ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
     }).length;
-    if (to !== S.order.indexOf(held)) act({ t: 'move', id: held, to });
-  });
+    if (to === S.order.indexOf(held)) return;
+    lastMove = Date.now();
+    act({ t: 'move', id: held, to });
+  }
+  capture('pointermove', (e) => { if (Date.now() - lastMove >= COOLDOWN) moveHeld(e); });
   const drop = () => { if (held) { held = null; act({ t: 'drop' }); } };
-  capture('pointerup', drop);
+  // Au lâcher, on applique la dernière position, même pendant le délai
+  capture('pointerup', (e) => { moveHeld(e); drop(); });
   capture('pointercancel', drop);
   capture('keydown', (e) => {
     const card = e.target.closest('#board .card');
@@ -89,6 +122,8 @@
     if (!card || !dir) return;
     e.preventDefault();
     e.stopPropagation();
+    if (Date.now() - lastMove < COOLDOWN) return;
+    lastMove = Date.now();
     const id = card.dataset.wm, to = S.order.indexOf(id) + dir;
     if (to < 0 || to >= S.order.length) return;
     act({ t: 'grab', id });
@@ -105,10 +140,11 @@
     s.onerror = () => msg('Impossible de charger PeerJS.');
     document.head.append(s);
   }
-  const busy = (b) => { $('#wm-create').disabled = $('#wm-join').disabled = b; };
+  const busy = (b) => { $('#wm-go').disabled = $('#wm-back').disabled = b; };
 
   function create() {
     busy(true);
+    pass = $('#wm-pass').value;
     code = Array.from({ length: 5 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 24 | 0]).join('');
     msg('Création du salon…');
     peer = new Peer(PREFIX + code);
@@ -123,6 +159,7 @@
       c.on('data', (d) => {
         if (id === undefined && d.t === 'hello') {
           const name = String(d.name).slice(0, 14);
+          if (pass && d.pass !== pass) return c.send({ t: 'no', why: 'Mot de passe incorrect.' });
           if (S.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) return c.send({ t: 'no', why: 'Pseudo déjà pris.' });
           if (S.players.length >= 8) return c.send({ t: 'no', why: 'Salon plein.' });
           id = nextId++;
@@ -155,13 +192,18 @@
     peer = new Peer();
     peer.on('open', () => {
       hostConn = peer.connect(PREFIX + code);
-      hostConn.on('open', () => hostConn.send({ t: 'hello', name: pseudo() }));
+      hostConn.on('open', () => hostConn.send({ t: 'hello', name: pseudo(), pass: $('#wm-pass').value }));
       hostConn.on('data', (d) => {
         if (d.t === 'welcome') { myId = d.id; enter(); }
         if (d.t === 'no') { msg(d.why); busy(false); }
         if (d.t === 'state') { S = d.S; draw(); }
       });
-      hostConn.on('close', () => { msg('L’hôte est parti : clique sur Quitter.'); S.done = true; inGame = false; });
+      hostConn.on('close', () => {
+        if (!inGame) return;
+        msg('L’hôte est parti : clique sur Quitter.');
+        if (S) S.done = true;
+        inGame = false;
+      });
     });
     peer.on('error', (e) => { msg(e.type === 'peer-unavailable' ? 'Aucun salon avec ce code.' : 'Erreur réseau : ' + e.type); busy(false); });
   }
