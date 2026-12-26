@@ -1477,4 +1477,5 @@
 
   renderStats(); // affiche les stats sauvegardées
   newGame();     // lance la première partie (puis remplit la réserve)
+  styleToggle.addEventListener('click', () => setTimeout(() => layout(null), 500));
 })();
