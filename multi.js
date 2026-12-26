@@ -10,7 +10,10 @@
   let S = null, held = null, saved, loading = false, pos = 0;
   const conns = new Map(); // id du joueur -> connexion (côté hôte)
   const $ = (s) => root.querySelector(s);
-  const msg = (t) => { $('#wm-msg').textContent = t; };
+  const el = (id) => document.getElementById(id);
+  let inGame = false, stats = [];
+  const status = (t, state = 'ready') => { const e = el('status'); e.textContent = e.title = t; e.dataset.state = state; };
+  const msg = (t) => (inGame ? status(t) : ($('#wm-msg').textContent = t));
   const pseudo = () => $('#wm-name').value.trim().slice(0, 14) || 'Anonyme';
 
   addEventListener('keydown', (e) => {
@@ -20,68 +23,27 @@
     if (pos === CODE.length) { pos = 0; open(); }
   }, true);
 
-  /* ---------- Interface ---------- */
+  /* ---------- Fenêtre du salon (seul écran en plus) ---------- */
   function open() {
     saved = localStorage.getItem(KEY); // pour ne pas abîmer les stats solo
-    root = document.createElement('div');
-    root.id = 'wm';
-    root.innerHTML = `<style>
-#wm{position:fixed;inset:0;z-index:1000;overflow:auto;background:var(--bg);color:var(--ink);font-family:var(--sans)}
-#wm .box{max-width:46rem;margin:auto;padding:1rem;display:flex;flex-direction:column;gap:.8rem}
-#wm [hidden]{display:none}
-#wm .row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
-#wm h2{flex:1;font-family:var(--serif)}
-#wm input,#wm button,#wm select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--accent);border-radius:2rem;padding:.5rem 1rem}
-#wm button{cursor:pointer}#wm button:disabled{opacity:.4}
-#wm button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
-#wm ol{list-style:none;display:flex;flex-direction:column;gap:.6rem;padding:0}
-#wm li{display:flex;gap:.8rem;align-items:center;padding:.8rem 1rem;background:var(--tile);border:2px solid transparent;border-radius:.8rem;cursor:grab;user-select:none;touch-action:none}
-#wm li > :first-child{flex:1}#wm li small{font-weight:700}
-#wm li.lock{border-color:var(--accent)}
-#wm li.ok{border-color:#1f8a4c}#wm li.ko{border-color:#c23b3b}
-#wm li a{color:inherit}
-</style>
-<div class="box">
-  <div class="row"><h2>Wiki Timeline à plusieurs</h2><button id="wm-quit">Quitter</button></div>
-  <div class="row" id="wm-menu"><input id="wm-name" placeholder="Pseudo" maxlength="14"><button id="wm-create">Créer un salon</button>
-    <input id="wm-code" placeholder="Code" maxlength="5" size="6"><button id="wm-join">Rejoindre</button></div>
+    stats = ['s-streak', 's-best', 's-perfect'].map((id) => el(id).textContent);
+    root = document.createElement('dialog');
+    root.style.cssText = 'margin:auto;padding:1.5rem;border:1px solid var(--accent);border-radius:1rem;background:var(--bg);color:var(--ink)';
+    root.innerHTML = `<div style="display:grid;gap:.8rem;justify-items:center">
+  <strong>Jouer à plusieurs</strong>
+  <input id="wm-name" class="select" style="background-image:none" placeholder="Pseudo" maxlength="14">
+  <button id="wm-create" class="btn" type="button">Créer un salon</button>
+  <input id="wm-code" class="select" style="background-image:none" placeholder="Code" maxlength="5">
+  <button id="wm-join" class="btn btn--ghost" type="button">Rejoindre</button>
   <p id="wm-msg" aria-live="polite"></p>
-  <div id="wm-game" hidden>
-    <p id="wm-players"></p>
-    <ol id="wm-list"></ol>
-    <div class="row"><button id="wm-vote" aria-pressed="false">Voter pour valider</button><select id="wm-mode" aria-label="Thème" hidden></select><button id="wm-next" hidden>Nouvelle partie</button></div>
-  </div>
-</div>`;
+  <button id="wm-close" class="btn btn--ghost" type="button">Fermer</button></div>`;
     document.body.append(root);
-    $('#wm-mode').innerHTML = document.getElementById('modeSelect').innerHTML;
-    $('#wm-mode').value = document.getElementById('modeSelect').value;
-    $('#wm-quit').onclick = quit;
     $('#wm-create').onclick = () => withPeer(create);
     $('#wm-join').onclick = () => withPeer(join);
-    $('#wm-vote').onclick = () => act({ t: 'vote' });
-    $('#wm-next').onclick = newRound;
-    const list = $('#wm-list');
-    list.addEventListener('pointerdown', (e) => {
-      const li = e.target.closest('li');
-      if (!li || !S || S.done || e.target.closest('a')) return;
-      held = li.dataset.id;
-      list.setPointerCapture(e.pointerId);
-      act({ t: 'grab', id: held });
-    });
-    list.addEventListener('pointermove', (e) => {
-      if (!held || !S || S.locks[held] !== myId) return; // pas encore à moi, ou pris par un autre
-      const to = S.order.filter((id) => id !== held).filter((id) => {
-        const r = list.querySelector(`[data-id="${id}"]`).getBoundingClientRect();
-        return e.clientY > r.top + r.height / 2;
-      }).length;
-      if (to !== S.order.indexOf(held)) act({ t: 'move', id: held, to });
-    });
-    const drop = () => { if (held) { held = null; act({ t: 'drop' }); } };
-    list.addEventListener('pointerup', drop);
-    list.addEventListener('pointercancel', drop);
-    $('#wm-name').focus();
+    $('#wm-close').onclick = quit;
+    root.oncancel = quit;
+    root.showModal();
   }
-
   function quit() {
     if (peer) peer.destroy();
     restore();
@@ -93,6 +55,56 @@
     else localStorage.setItem(KEY, saved);
   }
   addEventListener('pagehide', () => { if (root) { restore(); if (peer) peer.destroy(); } });
+
+  /* ---------- Commandes : celles de la page, détournées ---------- */
+  const capture = (type, fn) => document.addEventListener(type, (e) => { if (inGame && S) fn(e); }, true);
+  capture('click', (e) => {
+    const b = e.target.closest('#validateBtn, #newGameBtn');
+    if (!b || !e.isTrusted) return;
+    e.stopPropagation();
+    if (b.id === 'validateBtn') act({ t: 'vote' });
+    else if (host) newRound();
+  });
+  capture('change', (e) => {
+    if (e.target.id !== 'modeSelect' || !e.isTrusted) return;
+    e.stopPropagation();
+    newRound();
+  });
+  // Place visée par le pointeur, en colonne ou en ligne selon le style
+  const wide = () => document.documentElement.dataset.style === 'alt' && matchMedia('(min-width: 761px)').matches;
+  const node = (id) => el('board').querySelector(`[data-wm="${id}"]`);
+  capture('pointerdown', (e) => {
+    const card = e.target.closest('#board .card');
+    if (!card) return;
+    e.stopPropagation();
+    if (e.button || S.done || e.target.closest('a')) return;
+    held = card.dataset.wm;
+    card.setPointerCapture(e.pointerId);
+    act({ t: 'grab', id: held });
+  });
+  capture('pointermove', (e) => {
+    if (!held || S.locks[held] !== myId) return;
+    const to = S.order.filter((id) => id !== held).filter((id) => {
+      const r = node(id).getBoundingClientRect();
+      return wide() ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+    }).length;
+    if (to !== S.order.indexOf(held)) act({ t: 'move', id: held, to });
+  });
+  const drop = () => { if (held) { held = null; act({ t: 'drop' }); } };
+  capture('pointerup', drop);
+  capture('pointercancel', drop);
+  capture('keydown', (e) => {
+    const card = e.target.closest('#board .card');
+    const dir = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+    if (!card || !dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = card.dataset.wm, to = S.order.indexOf(id) + dir;
+    if (to < 0 || to >= S.order.length) return;
+    act({ t: 'grab', id });
+    act({ t: 'move', id, to });
+    act({ t: 'drop' });
+  });
 
   /* ---------- Réseau ---------- */
   function withPeer(fn) {
@@ -159,16 +171,20 @@
         if (d.t === 'no') { msg(d.why); busy(false); }
         if (d.t === 'state') { S = d.S; draw(); }
       });
-      hostConn.on('close', () => { msg('L’hôte est parti.'); $('#wm-game').hidden = true; });
+      hostConn.on('close', () => { msg('L’hôte est parti : clique sur Quitter.'); S.done = true; inGame = false; });
     });
     peer.on('error', (e) => { msg(e.type === 'peer-unavailable' ? 'Aucun salon avec ce code.' : 'Erreur réseau : ' + e.type); busy(false); });
   }
 
   function enter() {
-    $('#wm-menu').hidden = true;
-    $('#wm-game').hidden = false;
-    $('#wm-mode').hidden = $('#wm-next').hidden = !host;
-    msg(`Salon ${code} : donne ce code aux autres.`);
+    inGame = true;
+    root.close();
+    const b = document.createElement('button');
+    b.className = 'btn btn--ghost';
+    b.textContent = 'Quitter';
+    b.onclick = quit;
+    document.querySelector('.actions__btns').append(b);
+    setInterval(draw, 300); // le jeu solo repositionne parfois le plateau
   }
 
   /* ---------- Règles (côté hôte) ---------- */
@@ -203,11 +219,16 @@
     const byId = Object.fromEntries(S.cards.map((c) => [c.id, c]));
     let n = 0;
     S.order.forEach((id, i) => { byId[id].ok = byId[id].when === sorted[i]; n += byId[id].ok; });
+    setTimeout(() => {
+      if (!S.done) return;
+      S.order = [...S.cards].sort((a, b) => a.when - b.when).map((c) => c.id);
+      sync();
+    }, 1100);
     S.score = n === S.cards.length ? 'Parfait, bravo à tous !' : `${n} carte(s) sur ${S.cards.length} à la bonne place.`;
   }
   // Les années ne partent chez les invités qu’après validation
   function sync() {
-    const view = { ...S, cards: S.cards.map((c) => (S.done ? c : { id: c.id, text: c.text })) };
+    const view = { ...S, cards: S.cards.map((c) => (S.done ? c : { id: c.id, text: c.text, img: c.img })) };
     conns.forEach((c) => c.open && c.send({ t: 'state', S: view }));
     draw();
   }
@@ -225,48 +246,69 @@
   // L’hôte lance une partie solo en coulisses et récupère ses cartes
   async function newRound() {
     if (loading) return;
+    const btn = el('newGameBtn');
     loading = true;
-    $('#wm-next').disabled = true;
-    msg('Chargement des événements…');
-    const btn = document.getElementById('newGameBtn'), mode = document.getElementById('modeSelect');
     await until(() => !btn.disabled);
-    mode.value = $('#wm-mode').value;
     btn.click();
     await until(() => !btn.disabled);
-    const cards = [...document.querySelectorAll('#board .card')].map((el) => {
-      const a = el.querySelector('.title a'), label = el.querySelector('.year').textContent;
-      return { id: el.dataset.id, text: el.querySelector('.title').textContent, url: a && a.href, label, when: when(label) };
+    const cards = [...document.querySelectorAll('#board .card')].map((c) => {
+      const a = c.querySelector('.title a'), label = c.querySelector('.year').textContent;
+      return { id: c.dataset.id, text: c.querySelector('.title').textContent, url: a && a.href,
+        img: c.querySelector('.im').style.getPropertyValue('--img'), label, when: when(label) };
     });
     loading = false;
-    $('#wm-next').disabled = false;
-    if (!cards.length) return msg('Chargement impossible, réessaie.');
+    if (!cards.length) return status('Chargement impossible, réessaie.', 'error');
+    el('board').replaceChildren();
     Object.assign(S, { cards, order: cards.map((c) => c.id), locks: {}, votes: [], done: false, score: '' });
-    msg(`Salon ${code} : donne ce code aux autres.`);
     sync();
   }
 
-  /* ---------- Affichage ---------- */
+  /* ---------- Affichage : le plateau normal ---------- */
   function draw() {
-    const list = $('#wm-list'), name = (id) => (S.players.find((p) => p.id === id) || {}).name;
-    $('#wm-players').textContent = S.players.map((p) => p.name + (p.id === myId ? ' (toi)' : '') + (S.votes.includes(p.id) ? ' ✓' : '')).join(' · ');
-    const ids = S.cards.map((c) => c.id).join();
-    if (list.dataset.ids !== ids) { list.dataset.ids = ids; list.replaceChildren(); }
-    S.cards.forEach((c) => {
-      let li = list.querySelector(`[data-id="${c.id}"]`);
-      if (!li) { li = document.createElement('li'); li.dataset.id = c.id; list.append(li); }
-      const text = document.createElement(S.done && c.url ? 'a' : 'span');
-      text.textContent = c.text;
-      if (text.tagName === 'A') Object.assign(text, { href: c.url, target: '_blank', rel: 'noopener' });
-      const tag = document.createElement('small');
-      const owner = S.locks[c.id];
-      tag.textContent = S.done ? c.label : owner !== undefined ? '✋ ' + name(owner) : '';
-      li.replaceChildren(text, tag);
-      li.style.order = S.order.indexOf(c.id);
-      li.className = S.done ? (c.ok ? 'ok' : 'ko') : owner !== undefined ? 'lock' : '';
+    if (!inGame || loading || !S || !S.cards.length) return;
+    const board = el('board'), name = (id) => (S.players.find((p) => p.id === id) || {}).name;
+    if (S.cards.some((c) => !node(c.id)) || board.children.length !== S.cards.length) board.replaceChildren(...S.cards.map(makeCard));
+    board.classList.toggle('solved', S.done);
+    const horizontal = wide(), n = S.order.length, width = (board.clientWidth - 12 * (n - 1)) / n;
+    const centers = [];
+    let y = 0;
+    S.order.forEach((id, i) => {
+      const card = node(id), c = S.cards.find((x) => x.id === id), owner = S.locks[id];
+      card.className = 'card' + (S.done ? (c.ok ? ' correct' : ' wrong') : owner !== undefined ? ' dragging' : '');
+      card.style.width = horizontal ? width + 'px' : '';
+      card.style.transform = horizontal ? `translateX(${i * (width + 12)}px)` : `translateY(${y}px)`;
+      centers.push(y + card.offsetHeight / 2);
+      y += card.offsetHeight + 12;
+      card.querySelector('.year').textContent = S.done ? c.label : owner !== undefined && owner !== myId ? '✋ ' + name(owner) : '';
+      card.querySelector('.year').style.cssText = owner !== undefined ? 'opacity:1;transform:none' : '';
+      const title = card.querySelector('.title');
+      if (S.done && c.url && !title.querySelector('a')) {
+        const a = Object.assign(document.createElement('a'), { href: c.url, target: '_blank', rel: 'noopener', textContent: c.text });
+        title.replaceChildren(a);
+      }
     });
-    const vote = $('#wm-vote');
-    vote.disabled = S.done || !S.cards.length;
-    vote.setAttribute('aria-pressed', S.votes.includes(myId));
-    vote.textContent = S.done ? S.score : `Voter pour valider (${S.votes.length}/${S.players.length})`;
+    board.style.height = (horizontal ? node(S.order[0]).offsetHeight : y - 12) + 'px';
+    el('rail').querySelectorAll('.tick').forEach((t, i) => { t.style.top = centers[i] + 'px'; t.classList.toggle('revealed', S.done); });
+    const line = el('rail').querySelector('.rail-line');
+    if (line) Object.assign(line.style, { top: centers[0] + 'px', height: centers[n - 1] - centers[0] + 'px' });
+    ['s-streak', 's-best', 's-perfect'].forEach((id, i) => { el(id).textContent = stats[i]; });
+    const vote = el('validateBtn');
+    vote.disabled = S.done;
+    vote.textContent = `Voter (${S.votes.length}/${S.players.length})`;
+    el('newGameBtn').disabled = el('modeSelect').disabled = !host;
+    const who = S.players.map((p) => p.name + (S.votes.includes(p.id) ? ' ✓' : '')).join(' · ');
+    status(S.done ? S.score : `Salon ${code} : ${who}`, S.done ? (S.cards.every((c) => c.ok) ? 'win' : 'lose') : 'ready');
+  }
+  // Même structure que les cartes de script.js
+  function makeCard(c) {
+    const card = document.createElement('div');
+    card.dataset.wm = c.id;
+    card.className = 'card';
+    card.tabIndex = 0;
+    card.innerHTML = '<div class="im" hidden></div><div class="grip" aria-hidden="true"></div><div class="content"><div class="title"></div></div><div class="year"></div>';
+    card.querySelector('.title').textContent = c.text;
+    if (c.img) card.querySelector('.im').style.setProperty('--img', c.img);
+    else card.querySelector('.im').classList.add('noimg');
+    return card;
   }
 })();
