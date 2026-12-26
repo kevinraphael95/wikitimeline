@@ -347,6 +347,10 @@
     relayoutAll();
   });
   wideMq.addEventListener('change', relayoutAll);
+  styleToggle.addEventListener('click', () => {
+    setTimeout(() => layout(null), 300);
+    setTimeout(() => layout(null), 1000);
+  });
   renderStyleButton();
 
   // ============================================================
