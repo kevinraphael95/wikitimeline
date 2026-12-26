@@ -1,10 +1,10 @@
-/* Wiki Timeline — multijoueur caché (PC) : ↑ ↑ ↓ ↓ ← → ← → B A
+/* Wiki Timeline — multijoueur caché (PC) : ↑ ↑ ↓ ↓ ← → ← →
    L’hôte décide de tout ; les invités envoient leurs actions (PeerJS).
    Les événements viennent de la partie solo, lue dans la page. */
 (() => {
   'use strict';
   const PREFIX = 'wikitimeline95-', KEY = 'wikitimeline';
-  const CODE = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'];
+  const CODE = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright'];
   const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   let root, peer, hostConn, host = false, myId = 0, nextId = 1, code = '';
   let S = null, held = null, saved, loading = false, pos = 0;
