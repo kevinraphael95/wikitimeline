@@ -1,17 +1,15 @@
 /* Wiki Timeline — multijoueur caché (PC) : ↑ ↑ ↓ ↓ ← → ← →
    L’hôte décide de tout ; les invités envoient leurs actions (PeerJS).
-   Les événements viennent de la partie solo, lue dans la page. */
+   Les événements viennent de script.js (window.wikiTimeline). */
 (() => {
   'use strict';
-  const PREFIX = 'wikitimeline95-', KEY = 'wikitimeline';
+  const PREFIX = 'wikitimeline95-';
   const CODE = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright'];
-  const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   let root, peer, hostConn, host = false, myId = 0, nextId = 1, code = '';
-  let S = null, held = null, saved, loading = false, pos = 0;
+  let S = null, held = null, loading = false, pos = 0, inGame = false, round = 0;
   const conns = new Map(); // id du joueur -> connexion (côté hôte)
   const $ = (s) => root.querySelector(s);
   const el = (id) => document.getElementById(id);
-  let inGame = false, stats = [];
   const status = (t, state = 'ready') => { const e = el('status'); e.textContent = e.title = t; e.dataset.state = state; };
   const msg = (t) => (inGame ? status(t) : ($('#wm-msg').textContent = t));
   const pseudo = () => $('#wm-name').value.trim().slice(0, 14) || 'Anonyme';
@@ -25,8 +23,6 @@
 
   /* ---------- Fenêtre du salon (seul écran en plus) ---------- */
   function open() {
-    saved = localStorage.getItem(KEY); // pour ne pas abîmer les stats solo
-    stats = ['s-streak', 's-best', 's-perfect'].map((id) => el(id).textContent);
     root = document.createElement('dialog');
     root.style.cssText = 'margin:auto;padding:1.5rem;border:1px solid var(--accent);border-radius:1rem;background:var(--bg);color:var(--ink)';
     root.innerHTML = `<div style="display:grid;gap:.8rem;justify-items:center">
@@ -46,15 +42,9 @@
   }
   function quit() {
     if (peer) peer.destroy();
-    restore();
     location.reload();
   }
-  function restore() {
-    if (!host) return;
-    if (saved === null) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, saved);
-  }
-  addEventListener('pagehide', () => { if (root) { restore(); if (peer) peer.destroy(); } });
+  addEventListener('pagehide', () => { if (peer) peer.destroy(); });
 
   /* ---------- Commandes : celles de la page, détournées ---------- */
   const capture = (type, fn) => document.addEventListener(type, (e) => { if (inGame && S) fn(e); }, true);
@@ -77,7 +67,7 @@
     const card = e.target.closest('#board .card');
     if (!card) return;
     e.stopPropagation();
-    if (e.button || S.done || e.target.closest('a')) return;
+    if (e.button || S.done || e.target.closest('a') || !card.dataset.wm) return;
     held = card.dataset.wm;
     card.setPointerCapture(e.pointerId);
     act({ t: 'grab', id: held });
@@ -184,7 +174,12 @@
     b.textContent = 'Quitter';
     b.onclick = quit;
     document.querySelector('.actions__btns').append(b);
-    setInterval(draw, 300); // le jeu solo repositionne parfois le plateau
+    // Le jeu solo lâche le plateau : plus besoin de redessiner en boucle
+    window.wikiTimeline.detach().then(draw);
+    addEventListener('resize', draw);
+    document.fonts.ready.then(draw);
+    // Après les recalculs de script.js (300 et 1000 ms)
+    el('styleToggle').addEventListener('click', () => { setTimeout(draw, 350); setTimeout(draw, 1050); });
   }
 
   /* ---------- Règles (côté hôte) ---------- */
@@ -219,8 +214,9 @@
     const byId = Object.fromEntries(S.cards.map((c) => [c.id, c]));
     let n = 0;
     S.order.forEach((id, i) => { byId[id].ok = byId[id].when === sorted[i]; n += byId[id].ok; });
+    const played = round;
     setTimeout(() => {
-      if (!S.done) return;
+      if (!S.done || played !== round) return;
       S.order = [...S.cards].sort((a, b) => a.when - b.when).map((c) => c.id);
       sync();
     }, 1100);
@@ -233,32 +229,29 @@
     draw();
   }
 
-  // « 44 av. J.-C. », « 1789 » ou « 6 juin 1944 » -> nombre triable
-  function when(label) {
-    const year = Number(label.match(/(\d+)(?: av\. J\.-C\.)?$/)[1]) * (label.includes('av.') ? -1 : 1);
-    const m = label.match(/^(\d+)(?:er)? (\S+) /);
-    return m ? year + MOIS.indexOf(m[2]) / 12 + (m[1] - 1) / 372 : year;
-  }
-  const until = (test) => new Promise((ok) => {
-    const t = setInterval(() => { if (test()) { clearInterval(t); ok(); } }, 200);
-  });
-
-  // L’hôte lance une partie solo en coulisses et récupère ses cartes
+  // L’hôte demande des cartes à script.js, sans rien afficher en solo
   async function newRound() {
     if (loading) return;
-    const btn = el('newGameBtn');
     loading = true;
-    await until(() => !btn.disabled);
-    btn.click();
-    await until(() => !btn.disabled);
-    const cards = [...document.querySelectorAll('#board .card')].map((c) => {
-      const a = c.querySelector('.title a'), label = c.querySelector('.year').textContent;
-      return { id: c.dataset.id, text: c.querySelector('.title').textContent, url: a && a.href,
-        img: c.querySelector('.im').style.getPropertyValue('--img'), label, when: when(label) };
-    });
+    el('newGameBtn').disabled = el('modeSelect').disabled = true;
+    status('Chargement…', 'loading');
+    let items = null;
+    try { items = await window.wikiTimeline.nextRound(); }
+    catch (e) { console.error(e); }
     loading = false;
-    if (!cards.length) return status('Chargement impossible, réessaie.', 'error');
-    el('board').replaceChildren();
+    if (!items) {
+      el('newGameBtn').disabled = el('modeSelect').disabled = false;
+      return status('Chargement impossible, réessaie.', 'error');
+    }
+    round++;
+    const cards = items.map((c) => ({
+      id: `r${round}-${c.id}`, // id unique : les invités redessinent bien
+      text: c.text,
+      url: c.url,
+      label: c.label,
+      when: c.when ?? c.year,
+      img: c.img ? `url("${c.img.replace(/"/g, '%22')}")` : ''
+    }));
     Object.assign(S, { cards, order: cards.map((c) => c.id), locks: {}, votes: [], done: false, score: '' });
     sync();
   }
@@ -291,7 +284,6 @@
     el('rail').querySelectorAll('.tick').forEach((t, i) => { t.style.top = centers[i] + 'px'; t.classList.toggle('revealed', S.done); });
     const line = el('rail').querySelector('.rail-line');
     if (line) Object.assign(line.style, { top: centers[0] + 'px', height: centers[n - 1] - centers[0] + 'px' });
-    ['s-streak', 's-best', 's-perfect'].forEach((id, i) => { el(id).textContent = stats[i]; });
     const vote = el('validateBtn');
     vote.disabled = S.done;
     vote.textContent = `Voter (${S.votes.length}/${S.players.length})`;
