@@ -859,20 +859,18 @@
     report('Chargement…');
     if (mode === 'surprise') return buildSurpriseGame();
     if (THEMES[mode]) return buildThemeGame(mode);
+
     const attempts = CONFIG.ATTEMPTS[mode];
-    for (let i = 0; i < attempts; i += CONFIG.PARALLEL) {
-      const wave = [];
-      for (let k = i; k < Math.min(i + CONFIG.PARALLEL, attempts); k++) {
-        wave.push(tryDate(mode, k === attempts - 1, report));
-      }
-      const game = await firstSuccess(wave);
-      if (game) {
-        await fillMissingImages(game); // images manquantes : seulement pour la partie gagnante
-        return game;
-      }
-      if (i + CONFIG.PARALLEL < attempts) report('Recherche d’autres dates…');
+    let game = null;
+    for (let i = 0; i < attempts && !game; i += CONFIG.PARALLEL) {
+      if (i > 0) report('Recherche d’autres dates…');
+      const size = Math.min(CONFIG.PARALLEL, attempts - i);
+      game = await firstSuccess(Array.from({ length: size }, () => tryDate(mode, false, report)));
     }
-    return null;
+    // Dernier recours, seul : filtres assouplis
+    if (!game) game = await tryDate(mode, true, report);
+    if (game) await fillMissingImages(game); // seulement pour la partie gagnante
+    return game;
   }
 
   // ------------------------------------------------------------
