@@ -324,7 +324,6 @@
   // on efface les positions précédentes puis on recalcule tout.
   function relayoutAll() {
     if (!order.length) return;
-    boardEl.classList.add('no-anim');
     Object.values(cardEls).forEach((el) => {
       el.style.transition = 'none';
       el.style.transform = '';
@@ -334,10 +333,7 @@
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (dragState) return;
       layout(null);
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        Object.values(cardEls).forEach((el) => { el.style.transition = ''; });
-        boardEl.classList.remove('no-anim');
-      }));
+      Object.values(cardEls).forEach((el) => { el.style.transition = ''; });
     }));
   }
 
