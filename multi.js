@@ -305,15 +305,11 @@
     if (S.cards.some((c) => !node(c.id)) || board.children.length !== S.cards.length) board.replaceChildren(...S.cards.map(makeCard));
     board.classList.toggle('solved', S.done);
     const horizontal = wide(), n = S.order.length, width = (board.clientWidth - 12 * (n - 1)) / n;
-    const centers = [];
-    let y = 0;
-    S.order.forEach((id, i) => {
+    // 1) D’abord le contenu de toutes les cartes : il change leur hauteur
+    S.order.forEach((id) => {
       const card = node(id), c = S.cards.find((x) => x.id === id), owner = S.locks[id];
       card.className = 'card' + (S.done ? (c.ok ? ' correct' : ' wrong') : owner !== undefined ? ' dragging' : '');
       card.style.width = horizontal ? width + 'px' : '';
-      card.style.transform = horizontal ? `translateX(${i * (width + 12)}px)` : `translateY(${y}px)`;
-      centers.push(y + card.offsetHeight / 2);
-      y += card.offsetHeight + 12;
       card.querySelector('.year').textContent = S.done ? c.label : owner !== undefined && owner !== myId ? '✋ ' + name(owner) : '';
       card.querySelector('.year').style.cssText = owner !== undefined ? 'opacity:1;transform:none' : '';
       const title = card.querySelector('.title');
@@ -321,6 +317,15 @@
         const a = Object.assign(document.createElement('a'), { href: c.url, target: '_blank', rel: 'noopener', textContent: c.text });
         title.replaceChildren(a);
       }
+    });
+    // 2) Ensuite on mesure et on place
+    const centers = [];
+    let y = 0;
+    S.order.forEach((id, i) => {
+      const card = node(id);
+      card.style.transform = horizontal ? `translateX(${i * (width + 12)}px)` : `translateY(${y}px)`;
+      centers.push(y + card.offsetHeight / 2);
+      y += card.offsetHeight + 12;
     });
     board.style.height = (horizontal ? node(S.order[0]).offsetHeight : y - 12) + 'px';
     el('rail').querySelectorAll('.tick').forEach((t, i) => { t.style.top = centers[i] + 'px'; t.classList.toggle('revealed', S.done); });
