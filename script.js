@@ -1484,7 +1484,6 @@
 
   renderStats(); // affiche les stats sauvegardées
   newGame();     // lance la première partie (puis remplit la réserve)
-})();
 
   // ============================================================
   // 13. ACCÈS POUR LE MULTIJOUEUR (multi.js)
@@ -1524,3 +1523,4 @@
   }
 
   window.wikiTimeline = { detach, nextRound };
+})();
