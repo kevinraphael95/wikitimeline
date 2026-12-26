@@ -1451,7 +1451,7 @@
     validateBtn.disabled = false;
     const { theme } = events[0];
     const option = theme && modeSelect.querySelector(`option[value="${theme}"]`);
-    setStatus(option ? `Thème : ${option.textContent}` : 'Prêt', 'ready');
+    setStatus(option ? `Thème : ${option.textContent}` : '', 'ready');
 
     refill(); // on complète la réserve en arrière-plan
   }
