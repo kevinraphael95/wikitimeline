@@ -103,9 +103,7 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
 .grip::before { content: none; }
 .card.correct .grip, .card.wrong .grip, #board.solved .grip { visibility: hidden; }
 .content { flex: 1; min-height: 0; min-width: 0; display: flex; overflow: hidden; }
-.title { font-family: var(--sans); font-size: .94rem; font-weight: 600; line-height: 1.35; overflow: hidden; overflow-wrap: anywhere; }
-.title.long { font-size: .84rem; line-height: 1.3; }
-.title.xlong { font-size: .76rem; line-height: 1.25; }
+.title { font-family: var(--sans); font-size: 1.15rem; font-weight: 600; line-height: 1.35; overflow: hidden; overflow-wrap: anywhere; }
 .title a { color: inherit; text-decoration: none; pointer-events: none; }
 #board.solved .title a { pointer-events: auto; text-decoration: underline; text-underline-offset: 3px; }
 .year { font-family: var(--serif); font-weight: 700; font-size: 1.5rem; min-height: 1.8rem; padding: 0; white-space: nowrap; color: inherit; opacity: 0; transform: translateY(4px); transition: opacity .3s, transform .3s; }
@@ -123,7 +121,7 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .grip::before { content: ""; display: block; width: .625rem; height: .9375rem; background: radial-gradient(circle closest-side, var(--grip-dot) 62%, transparent 74%) 0 0 / 50% 33.3334%; flex: none; }
   #board.solved .grip { display: none; }
   .content { position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
-  .title, .title.long, .title.xlong { font-size: .95rem; line-height: 1.35; }
+  .title { font-size: .95rem; line-height: 1.35; }
   .year { position: relative; z-index: 1; grid-column: 3; grid-row: 1; text-align: right; min-height: 0; min-width: 0; font-size: 1.15rem; white-space: nowrap; transform: translateX(-6px); }
   .card.correct .year, .card.wrong .year { transform: none; }
 }
