@@ -99,7 +99,7 @@ main { flex: 1; }
 #board.solved .title a { pointer-events: auto; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 #board.solved .title a:hover { text-decoration-color: var(--accent); }
 
-.year { font-family: var(--serif); font-size: 1.25rem; font-weight: 700; color: var(--accent); flex: none; white-space: nowrap; padding-left: .75rem; opacity: 0; transform: translateX(-6px); transition: all .3s var(--ease); }
+.year { font-family: var(--serif); font-size: 1.25rem; font-weight: 700; color: var(--accent); flex: none; white-space: nowrap; padding-left: .75rem; opacity: 0; transform: translateX(-6px); transition: opacity .3s var(--ease), transform .3s var(--ease); }
 .card.correct .year, .card.wrong .year { opacity: 1; transform: none; }
 .card.correct .year { color: var(--win); }
 .card.wrong .year   { color: var(--lose); }
@@ -243,5 +243,5 @@ html { font-size: clamp(13px, min(1.05vw, 1.9vh), 40px); }
 .app > :not(.top):not(.sr-only) { width: 100%; max-width: 76rem; margin-left: auto; margin-right: auto; }
 .stat { padding-top: 0; padding-bottom: 0; }
 
-/* ── Cartes : même animation de déplacement que le style alternatif ── */
-.card { transition: transform .28s cubic-bezier(.16, 1, .3, 1), box-shadow .2s, border-color .2s, background .2s, color .2s, opacity .2s, scale .2s; }
+/* Bascule de style : placement direct, sans animation */
+#board.no-anim .card, #board.no-anim .card * { transition: none !important; }
