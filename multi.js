@@ -317,7 +317,7 @@
       card.querySelector('.year').textContent = S.done ? c.label : owner !== undefined && owner !== myId ? '✋ ' + name(owner) : '';
       card.querySelector('.year').style.cssText = owner !== undefined ? 'opacity:1;transform:none' : '';
       const title = card.querySelector('.title');
-      if (S.done && c.url && !title.querySelector('a')) {
+      if (S.done && String(c.url).startsWith('https://fr.wikipedia.org/') && !title.querySelector('a')) {
         const a = Object.assign(document.createElement('a'), { href: c.url, target: '_blank', rel: 'noopener', textContent: c.text });
         title.replaceChildren(a);
       }
