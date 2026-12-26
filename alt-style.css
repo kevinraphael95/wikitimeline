@@ -238,3 +238,6 @@ html { font-size: clamp(13px, min(1.05vw, 1.9vh), 40px); }
   .stat__v { font-size: 1.15rem; }
   .stat__l { font-size: .85rem; }
 }
+
+/* Bascule de style : placement direct, sans animation */
+#board.no-anim .card, #board.no-anim .card * { transition: none !important; }
