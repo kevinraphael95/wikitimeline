@@ -1522,5 +1522,5 @@
     return items;
   }
 
-  window.wikiTimeline = { detach, nextRound };
+  window.wikiTimeline = { detach, nextRound, longestOrderedSet };
 })();

@@ -224,7 +224,9 @@ html { font-size: clamp(13px, min(1.05vw, 1.9vh), 40px); }
 
 /* ── 10. En-tête mobile : grand titre, puis stats et thème sur une ligne ── */
 @media (max-width: 760px) {
-  .ask { display: none; }
+  .ask { padding-top: 0; }
+  .ask h1 { display: none; }
+  .ask::after { display: block; content: "Plus ancien en haut, plus récent en bas."; font-size: .9rem; }
   .brand { min-width: 0; font-size: 1.9rem; white-space: nowrap; }
   .stats { order: 4; flex: 1; min-width: 0; justify-content: flex-start; gap: .7rem; margin-top: .6rem; background: none; border: 0; box-shadow: none; }
   .stat { min-width: 0; padding: 0; }

@@ -252,17 +252,18 @@
   function check() {
     if (S.done || !S.cards.length || Object.keys(S.locks).length || S.votes.length < S.players.length) return;
     S.done = true;
-    const sorted = S.cards.map((c) => c.when).sort((a, b) => a - b);
     const byId = Object.fromEntries(S.cards.map((c) => [c.id, c]));
-    let n = 0;
-    S.order.forEach((id, i) => { byId[id].ok = byId[id].when === sorted[i]; n += byId[id].ok; });
+    // Même règle qu'en solo : les cartes bien ordonnées entre elles sont justes
+    const good = window.wikiTimeline.longestOrderedSet(S.order.map((id) => byId[id]));
+    S.cards.forEach((c) => { c.ok = good.has(c.id); });
+    const n = good.size;
     const played = round;
     setTimeout(() => {
       if (!S.done || played !== round) return;
       S.order = [...S.cards].sort((a, b) => a.when - b.when).map((c) => c.id);
       sync();
     }, 1100);
-    S.score = n === S.cards.length ? 'Parfait, bravo à tous !' : `${n} carte(s) sur ${S.cards.length} à la bonne place.`;
+    S.score = n === S.cards.length ? 'Parfait, bravo à tous !' : `${n} carte(s) sur ${S.cards.length} dans le bon ordre entre elles.`;
   }
   // Les années ne partent chez les invités qu’après validation
   function sync() {

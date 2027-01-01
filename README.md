@@ -14,12 +14,12 @@ Remettez cinq événements tirés de Wikipédia dans l’ordre chronologique.
 
 | Mode | Événements |
 |---|---|
-| Facile | Articles très consultés |
-| Normal | Articles assez connus |
-| Difficile | Aucun filtre |
+| Aléatoire | Toute l’histoire, en privilégiant les articles consultés |
+| Thème au hasard | Un des sujets ci-dessous, tiré au sort |
+| Thématique | Un seul sujet : guerres mondiales, histoire de France, Révolution, Napoléon, guerre froide, croisades, etc. |
 
 ## Technique
 
-HTML, CSS et JavaScript, sans dépendance. Données : API Wikipédia (« Ce jour-là » et statistiques de consultation). Thème clair/sombre, statistiques sauvegardées dans le navigateur.
+HTML, CSS et JavaScript, sans dépendance. Données : API Wikipédia (« Ce jour-là » et statistiques de consultation) et Wikidata (modes thématiques). Thème clair/sombre, statistiques sauvegardées dans le navigateur.
 
 Événements © Wikipédia, [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/).
