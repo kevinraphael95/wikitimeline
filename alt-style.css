@@ -162,7 +162,7 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
 @media (max-width: 760px) {
   .ask { padding-top: 0; }
   .ask h1 { display: none; }
-  .ask::after { display: block; content: "Plus ancien en haut, plus récent en bas."; font-size: .9rem; }
+  .ask::after { display: block; content: "Classe les événements du plus ancien au plus récent."; font-size: .9rem; }
   main { justify-content: flex-start; }
   .brand { min-width: 0; font-size: 1.9rem; white-space: nowrap; }
   .stats { order: 4; flex: 1; min-width: 0; justify-content: flex-start; gap: .7rem; margin-top: .6rem; background: none; border: 0; box-shadow: none; }
