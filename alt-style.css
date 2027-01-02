@@ -121,7 +121,7 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .grip::before { content: ""; display: block; width: .625rem; height: .9375rem; background: radial-gradient(circle closest-side, var(--grip-dot) 62%, transparent 74%) 0 0 / 50% 33.3334%; flex: none; }
   #board.solved .grip { display: none; }
   .content { position: relative; z-index: 1; grid-column: 2; grid-row: 1; }
-  .title { font-size: .95rem; line-height: 1.35; }
+  .title { font-size: 15px; line-height: 1.35; }
   .year { position: relative; z-index: 1; grid-column: 3; grid-row: 1; text-align: right; min-height: 0; min-width: 0; font-size: 1.15rem; white-space: nowrap; transform: translateX(-6px); }
   .card.correct .year, .card.wrong .year { transform: none; }
 }
@@ -162,7 +162,7 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
 @media (max-width: 760px) {
   .ask { padding-top: 0; }
   .ask h1 { display: none; }
-  .ask::after { display: block; content: "Plus ancien en haut, plus récent en bas"; font-size: 1.1rem; }
+  .ask::after { display: block; content: "Remets ces événements dans l’ordre"; font-size: 1.1rem; }
   main { justify-content: flex-start; }
   .brand { min-width: 0; font-size: 1.9rem; white-space: nowrap; }
   .stats { order: 4; flex: 1; min-width: 0; justify-content: flex-start; gap: .7rem; margin-top: .6rem; background: none; border: 0; box-shadow: none; }
@@ -170,10 +170,5 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .stat + .stat { border-left: 0; }
   .mode { order: 5; margin-top: .6rem; }
   .select { max-width: 40vw; }
-}
-
-
-/* Sur téléphone, la ligne de statut vide ne réserve pas de place */
-@media (max-width: 760px) {
   .status:empty { display: none; }
 }
