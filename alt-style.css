@@ -171,3 +171,9 @@ main { flex: 1; display: flex; flex-direction: column; justify-content: center; 
   .mode { order: 5; margin-top: .6rem; }
   .select { max-width: 40vw; }
 }
+
+
+/* Sur téléphone, la ligne de statut vide ne réserve pas de place */
+@media (max-width: 760px) {
+  .status:empty { display: none; }
+}
