@@ -221,7 +221,9 @@
     addEventListener('resize', draw);
     document.fonts.ready.then(draw);
     // Après les recalculs de script.js (300 et 1000 ms)
-    el('styleToggle').addEventListener('click', () => { setTimeout(draw, 350); setTimeout(draw, 1050); });
+    const later = () => requestAnimationFrame(() => requestAnimationFrame(draw));
+    el('styleToggle').addEventListener('click', later);
+    ['mainCss', 'altCss'].forEach((id) => el(id).addEventListener('load', later));
   }
 
   /* ---------- Règles (côté hôte) ---------- */
@@ -263,7 +265,7 @@
       S.order = [...S.cards].sort((a, b) => a.when - b.when).map((c) => c.id);
       sync();
     }, 1100);
-    S.score = n === S.cards.length ? 'Parfait, bravo à tous !' : `${n} carte(s) sur ${S.cards.length} dans le bon ordre entre elles.`;
+    S.score = n === S.cards.length ? 'Parfait, bravo à tous !' : `${n} sur ${S.cards.length}`;
   }
   // Les années ne partent chez les invités qu’après validation
   function sync() {
@@ -293,7 +295,7 @@
       url: c.url,
       label: c.label,
       when: c.when ?? c.year,
-      img: c.img ? `url("${c.img.replace(/"/g, '%22')}")` : ''
+      img: c.img
     }));
     Object.assign(S, { cards, order: cards.map((c) => c.id), locks: {}, votes: [], done: false, score: '' });
     sync();
@@ -303,7 +305,10 @@
   function draw() {
     if (!inGame || loading || !S || !S.cards.length) return;
     const board = el('board'), name = (id) => (S.players.find((p) => p.id === id) || {}).name;
-    if (S.cards.some((c) => !node(c.id)) || board.children.length !== S.cards.length) board.replaceChildren(...S.cards.map(makeCard));
+    if (S.cards.some((c) => !node(c.id)) || board.children.length !== S.cards.length) {
+      board.replaceChildren(...S.cards.map(makeCard));
+      window.wikiTimeline.upgradeImages();
+    }
     board.classList.toggle('solved', S.done);
     const horizontal = wide(), n = S.order.length, width = (board.clientWidth - 12 * (n - 1)) / n;
     // 1) D’abord le contenu de toutes les cartes : il change leur hauteur
@@ -339,16 +344,10 @@
     const who = S.players.map((p) => p.name + (S.votes.includes(p.id) ? ' ✓' : '')).join(' · ');
     status(S.done ? S.score : `Salon ${code} : ${who}`, S.done ? (S.cards.every((c) => c.ok) ? 'win' : 'lose') : 'ready');
   }
-  // Même structure que les cartes de script.js
+  // Carte construite par script.js (le lien n'est ajouté par draw() qu'après validation)
   function makeCard(c) {
-    const card = document.createElement('div');
+    const card = window.wikiTimeline.buildCard({ text: c.text, img: c.img, label: c.label });
     card.dataset.wm = c.id;
-    card.className = 'card';
-    card.tabIndex = 0;
-    card.innerHTML = '<div class="im" hidden></div><div class="grip" aria-hidden="true"></div><div class="content"><div class="title"></div></div><div class="year"></div>';
-    card.querySelector('.title').textContent = c.text;
-    if (c.img) card.querySelector('.im').style.setProperty('--img', c.img);
-    else card.querySelector('.im').classList.add('noimg');
     return card;
   }
 })();

@@ -16,8 +16,8 @@
    2. ÉTAT            Les variables qui décrivent « où en est le jeu »
                       (ordre des cartes, partie finie ?, drag en cours ?).
    3. DOM             Raccourcis vers les éléments de index.html.
-   4. STOCKAGE        Sauvegarde locale : UNE seule clé « wt » dans localStorage
-                      (statistiques, thème, style, difficulté).
+   4. STOCKAGE        Sauvegarde locale : clé « wikitimeline » dans localStorage
+                      (statistiques, thème, style, mode, partie en cours).
    5. THÈME           Bouton clair / sombre.
    5b. STYLE          Bouton qui bascule entre style.css (principal) et
                       alt-style.css (alternatif).
@@ -69,7 +69,8 @@
      alt-style.css l'affiche. L'image est choisie par bestImage() : on écarte
      les drapeaux, cartes, logos et blasons, et on préfère la page qui parle
      vraiment de l'événement. Cartes et SVG seulement en dernier recours ; s'il manque une image, fillMissingImages() la cherche ; sinon fond par défaut (.noimg).
-   • Stockage : une seule clé « wt » = { stats, mode, theme, style }.
+   • Réglages : clé « wikitimeline » = { stats, mode, theme, style, current }.
+     Caches à part : « wt:views » et « wt:reserve2 ».
      Le script du <head> d'index.html migre les anciennes clés
      (wt:stats, wt:mode, theme, style) au premier chargement.
 
@@ -117,7 +118,7 @@
   const CARD_TRANSITION = 'transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), '
     + 'box-shadow .2s, border-color .2s, background .2s, opacity .2s, scale .2s';
 
-  // Les 3 niveaux de difficulté (doivent correspondre aux <option> du HTML)
+  // Les modes de jeu (doivent correspondre aux <option> du HTML)
   const MODES = ['random', 'surprise', 'ww2', 'ww1', 'france', 'revolution', 'napoleon', 'coldwar',
                  'hundred', 'crusades', 'thirty', 'usindep', 'uscivil', 'spain', 'vietnam'];
 
@@ -193,6 +194,7 @@
   let reorderTimer = null;   // minuteur du réordonnancement final
   let settleTimers = [];     // minuteurs de l'animation « la carte se pose »
   const reserve = Object.fromEntries(MODES.map((m) => [m, []])); // parties prêtes à jouer, par mode
+  let resume = null;         // partie non validée à reprendre au démarrage
   let filling = false;       // true tant que refill() tourne
   let inFlight = null;       // { mode, promise } : partie en cours de préparation
   const played = new Set();  // Événements déjà vus (ou réservés) pendant la session (évite les doublons)
@@ -217,8 +219,8 @@
   // ============================================================
   // 4. STOCKAGE : une seule clé « wikitimeline » (tolérant aux navigateurs qui bloquent)
   // ============================================================
-  // Tout est dans localStorage['wt'] sous forme d'objet JSON :
-  //   { stats: {...}, mode: 'normal', theme: 'dark', style: 'alt' }
+  // Réglages dans localStorage['wikitimeline'], sous forme d'objet JSON :
+  //   { stats: {...}, mode: 'random', theme: 'dark', style: 'alt', current: [...] }
   // localStorage peut lever une erreur (navigation privée, cookies bloqués...).
   // Les erreurs sont avalées : le jeu marche même sans sauvegarde.
   // (La migration des anciennes clés est faite par le script du <head>.)
@@ -346,11 +348,14 @@
     store.set('style', alt ? 'alt' : 'default');
     renderStyleButton();
     relayoutAll();
+    upgradeImages();
   });
   wideMq.addEventListener('change', relayoutAll);
-  styleToggle.addEventListener('click', () => {
-    setTimeout(() => layout(null), 300);
-    setTimeout(() => layout(null), 1000);
+  // Une feuille désactivée n'est chargée qu'à sa première activation : on recalcule alors
+  [mainCss, altCss].forEach((link) => link.addEventListener('load', relayoutAll));
+  // En horizontal, la hauteur des cartes dépend aussi de la hauteur de la fenêtre
+  window.addEventListener('resize', () => {
+    if (isHorizontal() && order.length && !dragState) layout(null);
   });
   renderStyleButton();
 
@@ -561,7 +566,7 @@
         best = src; bestScore = score;
       }
     }
-    return enlargeImage(best || weak);
+    return best || weak;
   }
 
   // Version plus large d'une miniature Wikimedia (seulement si l'adresse a « /thumb/ »)
@@ -569,6 +574,20 @@
     return src && src.includes('/thumb/')
       ? src.replace(/\/\d+px-/, `/${CONFIG.IMAGE_WIDTH}px-`)
       : src;
+  }
+
+  const cssUrl = (src) => `url("${src.replace(/"/g, '%22')}")`;
+
+  // En style alternatif : remplace la miniature par la version large, si elle existe
+  function upgradeImages() {
+    if (root.dataset.style !== 'alt') return;
+    boardEl.querySelectorAll('.im[data-src]').forEach((im) => {
+      const big = enlargeImage(im.dataset.src);
+      delete im.dataset.src;
+      const probe = new Image();
+      probe.onload = () => im.style.setProperty('--img', cssUrl(big));
+      probe.src = big;
+    });
   }
 
   // Dernier filet de sécurité : pour les événements encore sans image, on demande
@@ -643,7 +662,7 @@
 
     if (eventsCache.has(key)) return withDate(eventsCache.get(key));
 
-    const ssKey = `wt:ev3:${key}`; // « ev3 » : nouveau choix d'image (on oublie les anciens caches)
+    const ssKey = `wt:ev4:${key}`; // « ev4 » : on oublie les anciens caches
     try {
       const raw = sessionStorage.getItem(ssKey);
       if (raw) {
@@ -790,9 +809,11 @@
 
   async function fetchTheme(mode) {
     if (themeCache.has(mode)) return themeCache.get(mode);
-    const query = `SELECT ?e ?name ?article ?links (MIN(?d) AS ?date) (SAMPLE(?p) AS ?img) WHERE {
+    const query = `SELECT ?e ?name ?article ?links (MIN(CONCAT(STR(?d), "|", STR(?prec))) AS ?date) (SAMPLE(?p) AS ?img) WHERE {
       ${THEMES[mode]}
-      ?e wikibase:sitelinks ?links ; wdt:P585|wdt:P580 ?d .
+      ?e wikibase:sitelinks ?links ; p:P585|p:P580 ?st .
+      ?st a wikibase:BestRank ; psv:P585|psv:P580 ?v .
+      ?v wikibase:timeValue ?d ; wikibase:timePrecision ?prec .
       FILTER(?links >= 8)
       ?article schema:about ?e ; schema:isPartOf <https://fr.wikipedia.org/> ; schema:name ?name .
       OPTIONAL { ?e wdt:P18 ?p }
@@ -803,13 +824,15 @@
     const seen = new Set();
     const list = [];
     data.results.bindings.forEach((r) => {
-      const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(r.date.value);
+      const m = /^(\d{4})-(\d\d)-(\d\d)[^|]*\|(\d+)/.exec(r.date.value);
       const name = r.name.value;
       // Un titre qui contient une année donnerait la réponse
-      if (!m || seen.has(name) || /\d{4}/.test(name)) return;
+      // Précision : 11 = jour, 10 = mois, 9 = année ; en dessous, trop vague
+      if (!m || Number(m[4]) < 9 || seen.has(name) || /\d{4}/.test(name)) return;
       seen.add(name);
       const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-      const precise = !(month === 1 && day === 1); // 1er janvier = souvent « année seule »
+      const prec = Number(m[4]);
+      const precise = prec >= 11;
       list.push({
         text: name,
         title: name,
@@ -817,7 +840,8 @@
         year,
         precise,
         when: year + (month - 1) / 12 + (day - 1) / 372,
-        label: precise ? `${day === 1 ? '1er' : day} ${MONTHS_FR[month - 1]} ${year}` : String(year),
+        label: precise ? `${day === 1 ? '1er' : day} ${MONTHS_FR[month - 1]} ${year}`
+          : prec === 10 ? `${MONTHS_FR[month - 1]} ${year}` : String(year),
         url: r.article.value,
         img: r.img ? r.img.value.replace(/^http:/, 'https:') + '?width=' + CONFIG.IMAGE_WIDTH : null
       });
@@ -889,7 +913,8 @@
   // la première partie est donc instantanée (valable 7 jours).
   // refill() s'arrête après 2 échecs d'affilée (réseau coupé) ; le prochain appel
   // (nouvelle partie, changement de difficulté) la relancera.
-  const RESERVE_KEY = 'wt:reserve';
+  const RESERVE_KEY = 'wt:reserve2';
+  try { localStorage.removeItem('wt:reserve'); } catch (e) { /* ignoré */ }
 
   function persistReserve() {
     try { localStorage.setItem(RESERVE_KEY, JSON.stringify({ t: Date.now(), games: reserve })); }
@@ -1050,6 +1075,48 @@
     cardEls = {};
   }
 
+  // Construit l'élément HTML d'une carte (utilisé aussi par multi.js)
+  function buildCard(item) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.tabIndex = 0; // focusable au clavier
+    card.setAttribute('role', 'listitem');
+    card.setAttribute('aria-describedby', 'help');
+
+    // Image masquée (attribut hidden) : seul alt-style.css l'affiche
+    const im = document.createElement('div');
+    im.className = 'im';
+    im.hidden = true;
+    im.setAttribute('aria-hidden', 'true');
+    if (item.img) {
+      im.style.setProperty('--img', cssUrl(item.img));
+      if (enlargeImage(item.img) !== item.img) im.dataset.src = item.img;
+    } else im.classList.add('noimg');
+
+    // La poignée : c'est par là qu'on attrape la carte au doigt
+    const grip = document.createElement('div');
+    grip.className = 'grip';
+    grip.setAttribute('aria-hidden', 'true');
+
+    const content = document.createElement('div');
+    content.className = 'content';
+    const title = document.createElement('div');
+    title.className = 'title';
+    if (item.url) {
+      // Lien cliquable seulement après validation (voir pointer-events en CSS)
+      const a = Object.assign(document.createElement('a'), { href: item.url, target: '_blank', rel: 'noopener noreferrer', tabIndex: -1, textContent: item.text });
+      title.appendChild(a);
+    } else title.textContent = item.text;
+    content.appendChild(title);
+
+    const year = document.createElement('div');
+    year.className = 'year';
+    year.textContent = item.label || (Number.isFinite(item.year) ? formatYear(item.year) : '');
+
+    card.append(im, grip, content, year);
+    return card;
+  }
+
   // Crée les cartes HTML à partir du tableau `order`.
   // Structure d'une carte :
   //   [ image (cachée sauf style alt) ] [ poignée ] [ texte de l'événement ] [ année (cachée au départ) ]
@@ -1061,61 +1128,15 @@
     // On assemble tout dans un « fragment » puis on l'ajoute d'un coup (plus rapide)
     const frag = document.createDocumentFragment();
     order.forEach((item) => {
-      const card = document.createElement('div');
-      card.className = 'card';
+      const card = buildCard(item);
       card.dataset.id = item.id;
-      card.tabIndex = 0; // focusable au clavier
-      card.setAttribute('role', 'listitem');
-      card.setAttribute('aria-describedby', 'help');
       card.setAttribute('aria-setsize', order.length);
       card.style.transition = 'none'; // Pas d’animation au premier rendu
-
-      // L'image de la page Wikipédia. Masquée (attribut hidden) : seul alt-style.css
-      // l'affiche. L'URL passe par une variable CSS (--img) pour pouvoir servir
-      // deux fois : nette au premier plan, floue en fond.
-      const im = document.createElement('div');
-      im.className = 'im';
-      im.hidden = true;
-      im.setAttribute('aria-hidden', 'true');
-      if (item.img) im.style.setProperty('--img', `url("${item.img.replace(/"/g, '%22')}")`);
-      else im.classList.add('noimg'); // pas d'image : alt-style.css affiche un fond par défaut
-
-      // La poignée (les petits points) : c'est par là qu'on attrape la carte au doigt
-      const grip = document.createElement('div');
-      grip.className = 'grip';
-      grip.setAttribute('aria-hidden', 'true');
-
-      const content = document.createElement('div');
-      content.className = 'content';
-
-      const title = document.createElement('div');
-      title.className = 'title';
-      if (item.url) {
-        // Le texte est un lien vers Wikipédia, mais il n'est cliquable
-        // qu'après validation (voir style.css : pointer-events)
-        const a = document.createElement('a');
-        a.href = item.url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.tabIndex = -1; // activé après validation
-        a.textContent = item.text;
-        title.appendChild(a);
-      } else {
-        title.textContent = item.text;
-      }
-      content.appendChild(title);
-
-      // L’année est à droite de la carte : elle réserve de la largeur, pas de hauteur
-      // (invisible tant que la partie n'est pas validée)
-      const year = document.createElement('div');
-      year.className = 'year';
-      year.textContent = item.label || formatYear(item.year);
-
-      card.append(im, grip, content, year);
       cardEls[item.id] = card;
       frag.appendChild(card);
     });
     boardEl.appendChild(frag);
+    upgradeImages();
 
     // On laisse le navigateur calculer les hauteurs avant de positionner
     requestAnimationFrame(() => {
@@ -1344,6 +1365,7 @@
     if (solved || loading || !order.length) return;
     solved = true;
     validateBtn.disabled = true;
+    store.set('current', null);
 
     const correct = order.slice().sort((a, b) => timeOf(a) - timeOf(b)); // l'ordre exact
     const inOrder = longestOrderedSet(order); // cartes bien placées entre elles
@@ -1366,9 +1388,9 @@
     recordResult(perfect);
 
     if (perfect) {
-      showResult('win', 'Parfait ! L’ordre est exact.');
+      showResult('win', 'Parfait !');
     } else {
-      showResult('lose', `Presque ! ${correctCount} carte(s) sur ${CONFIG.CARDS} dans le bon ordre entre elles.`);
+      showResult('lose', `${correctCount} sur ${CONFIG.CARDS}`);
     }
 
     // Après un court instant, les cartes se rangent dans le bon ordre
@@ -1401,7 +1423,7 @@
 
     // Partie abandonnée (cartes affichées mais jamais validées) : ça casse la série,
     // sinon on pourrait zapper les parties difficiles sans rien risquer.
-    if (order.length && !solved) recordResult(false);
+    if (order.length && !solved) { store.set('current', null); recordResult(false); }
 
     // Remise à zéro de tout ce qui concerne la partie précédente
     solved = false;
@@ -1417,8 +1439,12 @@
     store.set('mode', mode);
 
     // 1) Une partie est déjà prête dans la réserve : affichage instantané
-    let events = reserve[mode].shift() || null;
-    if (events) persistReserve();
+    let events = resume;
+    resume = null;
+    if (!events) {
+      events = reserve[mode].shift() || null;
+      if (events) persistReserve();
+    }
 
     // 2) Sinon, si une partie de cette difficulté est en cours de préparation,
     //    on l'attend plutôt que de refaire les mêmes requêtes.
@@ -1457,6 +1483,7 @@
     order = items;
 
     render();
+    store.set('current', events); // reprise à l'identique après un rechargement
     setBusy(false);
     validateBtn.disabled = false;
     const { theme } = events[0];
@@ -1483,6 +1510,9 @@
   modeSelect.value = MODES.includes(savedMode) ? savedMode : 'random';
 
   renderStats(); // affiche les stats sauvegardées
+  // Partie non validée au dernier passage : on la reprend (recharger ne permet pas de zapper)
+  const saved = store.get('current', null);
+  if (Array.isArray(saved) && saved.length === CONFIG.CARDS && saved.every((e) => e && e.text && Number.isFinite(e.year))) resume = saved;
   newGame();     // lance la première partie (puis remplit la réserve)
 
   // ============================================================
@@ -1522,5 +1552,5 @@
     return items;
   }
 
-  window.wikiTimeline = { detach, nextRound, longestOrderedSet };
+  window.wikiTimeline = { detach, nextRound, longestOrderedSet, buildCard, upgradeImages };
 })();
