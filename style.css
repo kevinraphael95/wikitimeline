@@ -234,3 +234,9 @@ html { font-size: clamp(13px, calc(.35rem + min(.76vw, 1.37vh)), 40px); }
   .mode { order: 5; margin-top: .6rem; }
   .select { max-width: 40vw; }
 }
+
+
+/* Sur téléphone, la ligne de statut vide ne réserve pas de place */
+@media (max-width: 760px) {
+  .status:empty { display: none; }
+}
